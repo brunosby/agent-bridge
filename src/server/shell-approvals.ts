@@ -1,4 +1,6 @@
-import { inspectShell, type ShellCommand } from '../core/read-only-shell.ts';
+import { spawnSync } from 'node:child_process';
+import { inspectShell, type ShellCommand, type TestRun } from '../core/read-only-shell.ts';
+import { gitProgram } from '../workspace/git-program.ts';
 import type { Agent, AgentEvent, Conversation, Decision } from '../core/types.ts';
 import { setting } from '../config/settings.ts';
 
@@ -32,6 +34,43 @@ function approveCurrentShell(agent: Agent, requestId: string, guardedText?: stri
 export function mayBypassApproval(event: AgentEvent, readOnly: boolean, blocked: boolean): boolean {
   const commandProvided = event.commandProvided === true || Boolean(event.shellCommand?.text?.trim());
   return !blocked && (!event.commandApproval || (!readOnly && commandProvided));
+}
+
+export const READ_ONLY_BYPASS_NOTE =
+  "Read-only role: bypass covers reads and the project's test command, not scripts or commands that may write.";
+
+function git(cwd: string, args: string[]): string | null {
+  const result = spawnSync(gitProgram(), args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 4 * 1024 * 1024 });
+  return result.status === 0 ? result.stdout : null;
+}
+
+/**
+ * The test code must already be in the repository: a read-only role cannot change tracked files, but an earlier
+ * approved command could have created an untracked one.
+ */
+function testCodeTracked({ cwd, words }: TestRun): boolean {
+  if (git(cwd, ['rev-parse', '--is-inside-work-tree'])?.trim() !== 'true') return false;
+  const untracked = (paths: string[]) => git(cwd, ['ls-files', '--others', '--exclude-standard', '--', ...paths]);
+  const [program, action] = words;
+  if (program === 'npm') return git(cwd, ['ls-files', '--error-unmatch', '--', 'package.json']) !== null;
+  if (program !== 'node' || action !== '--test') return false;
+  const targets = words.slice(2).filter((word) => !word.startsWith('-'));
+  if (!targets.length)
+    return (
+      untracked(['.'])
+        ?.split('\n')
+        .some((file) => /\.[cm]?[jt]sx?$/i.test(file)) === false
+    );
+  return targets.every((target) => Boolean(git(cwd, ['ls-files', '--', target])?.trim()) && untracked([target]) === '');
+}
+
+/** With bypass on, a read-only role may still run the project's own test command, filtered or timed. */
+export function bypassReadOnlyTest(owner: Conversation, agent: Agent, event: AgentEvent): boolean {
+  if (!event.commandApproval || !event.shellCommand) return false;
+  const inspected = inspectShell(event.shellCommand as ShellCommand, agent.cwd || owner.workDir, event.cwd);
+  if (!inspected.sessionKey || !inspected.testRun || (inspected.guardedText && !agent.approveShellCommand)) return false;
+  if (!testCodeTracked(inspected.testRun)) return false;
+  return approveCurrentShell(agent, event.requestId, inspected.guardedText);
 }
 
 export function processShellApproval(owner: Conversation, agent: Agent, event: AgentEvent, blocked: boolean): string | undefined {

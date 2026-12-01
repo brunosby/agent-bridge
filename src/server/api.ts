@@ -451,11 +451,14 @@ async function dispatch(action: string, body: Record<string, any>): Promise<unkn
       const spec = S.conv.team.find((a) => a.id === body.agent);
       if (!spec) throw new Error(`unknown agent ${body.agent}`);
       spec.bypass = Boolean(body.on);
+      const readOnly = (S.roles[spec.role]?.canEdit ?? 'none') === 'none';
       publish({
         kind: 'system',
-        text: spec.bypass
-          ? `Bypass on for @${spec.id}: approvals are accepted automatically, except destructive actions and deletions outside the project folder.`
-          : `Bypass off for @${spec.id}.`,
+        text: !spec.bypass
+          ? `Bypass off for @${spec.id}.`
+          : readOnly
+            ? `Bypass on for @${spec.id}. This role is read-only, so shell commands that may write files still ask, except the project's own test command.`
+            : `Bypass on for @${spec.id}: approvals are accepted automatically, except destructive actions and deletions outside the project folder.`,
       });
       publishState();
       return { ok: true };

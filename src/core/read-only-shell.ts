@@ -73,9 +73,12 @@ export function parseStages({ text, shell }: ShellCommand, allowEmptyArgument = 
     }
     const single = piece.startsWith("'");
     const quoted = single || piece.startsWith('"');
-    const literal = single && shell === 'powershell';
+    // Single quotes are fully literal in both shells, so their content needs no character check.
+    // Bash has no '' escape inside single quotes, so a quote pair there would join two strings.
+    if (single && shell === 'bash' && piece.slice(1, -1).includes("'")) return null;
+    const literal = single;
     let word = quoted ? piece.slice(1, -1) : piece;
-    if (literal) word = word.replaceAll("''", "'");
+    if (literal) word = shell === 'powershell' ? word.replaceAll("''", "'") : word;
     else if (/[$`!%#{}<>()[\]"']/.test(word)) return null;
     if (!quoted && word.includes('~') && !hasOnlyShortNameTildes(word)) return null;
     if ((!word && !allowEmptyArgument) || (!quoted && !childItems && /[*?]/.test(word)) || (!words.length && quoted)) return null;
@@ -141,7 +144,7 @@ function namePattern(value: string | undefined, raw: string | undefined): boolea
 }
 
 function selectObjectArgs(args: string[]): boolean {
-  if (args[0]?.toLowerCase() === '-first') {
+  if (args[0]?.toLowerCase() === '-first' || args[0]?.toLowerCase() === '-last') {
     if (!/^\d{1,9}$/.test(args[1] || '')) return false;
     args = args.slice(2);
   }
@@ -182,7 +185,15 @@ function simpleFilter(stage: Stage, shell: KnownShell): boolean {
   if (shell === 'powershell' && (name === 'select' || name === 'select-object')) return selectObjectArgs(args);
   if (shell === 'powershell' && PS_FILTERS.has(name))
     return args.length <= 2 && args.every((arg, i) => /^[a-z][a-z0-9_]*$/i.test(arg) || (i === 0 && arg.toLowerCase() === '-property'));
-  return ['head', 'tail'].includes(program) && (args.length === 0 || (args.length === 2 && args[0] === '-n' && /^\d+$/.test(args[1])));
+  if (shell === 'bash' && program === 'grep') {
+    // One single-quoted pattern: bash passes it unchanged and grep only filters the output.
+    const index = args[0] === '-E' ? 1 : 0;
+    return args.length === index + 1 && Boolean(args[index]) && !args[index].startsWith('-') && stage.raw[index + 1].startsWith("'");
+  }
+  return (
+    ['head', 'tail'].includes(program) &&
+    (args.length === 0 || (args.length === 1 && /^-\d+$/.test(args[0])) || (args.length === 2 && args[0] === '-n' && /^\d+$/.test(args[1])))
+  );
 }
 
 function readStage(stage: Stage, shell: KnownShell, root: string, cwd: string, knownCwd: boolean): boolean {
@@ -276,13 +287,20 @@ function approvedTest(stage: Stage): boolean {
   );
 }
 
+/** The project test command found in a shell request, with the folder it runs in. */
+export interface TestRun {
+  cwd: string;
+  words: string[];
+}
+
 /** A restricted literal subset. Unknown shells, options and unresolved paths require a decision. */
 export function inspectShell(
   command: ShellCommand,
   workspace: string,
   initial?: string,
-): { readOnly: boolean; sessionKey?: string; guardedText?: string } {
+): { readOnly: boolean; sessionKey?: string; guardedText?: string; testRun?: TestRun } {
   const manual = { readOnly: false };
+  let testRun: TestRun | undefined;
   const stages = parseStages(command);
   if (!stages || /^[\\/]{2}/.test(workspace)) return manual;
   let root: string;
@@ -333,13 +351,19 @@ export function inspectShell(
       prefix.push([stage.raw, stage.next]);
       continue;
     }
-    if (!knownCwd || inPipe || (stage.next && stage.next !== '|') || !approvedTest(stage)) return manual;
+    // Bash `time` only measures the command that follows it.
+    const test =
+      command.shell === 'bash' && program === 'time' && args.length
+        ? { ...stage, words: stage.words.slice(1), raw: stage.raw.slice(1) }
+        : stage;
+    if (!knownCwd || inPipe || (stage.next && stage.next !== '|') || !approvedTest(test)) return manual;
     readOnly = false;
     sessionKey = JSON.stringify([command.shell, root, start, cwd, prefix, stage.raw]);
+    testRun = { cwd, words: test.words };
   }
   let guardedText = command.text;
   for (const guard of guards.reverse()) guardedText = guardedText.slice(0, guard.start) + guard.text + guardedText.slice(guard.end);
-  return { readOnly, sessionKey, guardedText: guards.length ? guardedText : undefined };
+  return { readOnly, sessionKey, testRun, guardedText: guards.length ? guardedText : undefined };
 }
 
 export function wrappedShellCommand(command: unknown): ShellCommand | null {

@@ -281,6 +281,7 @@ export function renderApproval(ev) {
     ),
   );
   if (ev.warning) el.appendChild(h('div', 'warning', `⚠ ${ev.warning}`));
+  if (ev.notice) el.appendChild(h('div', 'hint', ev.notice));
   if (ev.publicationScope) {
     const scope = h('details');
     scope.append(h('summary', null, 'Publication scope'), h('pre', null, ev.publicationScope));

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 - The orchestrator automatically compacts its context after a finished result when idle. You can turn this off in **Settings > Conversation flow** or use **Compact context** in a supported agent’s details. Messages and hand-offs stay in order while compaction runs.
 - Agent cards show the latest context estimate. After compaction, the chat reports how many input tokens the next model call used, when the provider supplies that measurement.
+- With bypass on, a read-only role runs the project's own test command without asking when its test files are tracked in Git, including simple output filters and `time`. Inline scripts, loops and other commands still ask. The bypass message and approval cards say what bypass does not cover for read-only roles.
 - Question cards retain accompanying delegations, show delivery status per agent, and let you send eligible work before answering. Answering or dismissing returns outstanding instructions to the coordinator. Architect notes accompany specification decisions.
 
 - Update a busy agent’s delegation and see delivery confirmations. Held updates remain tied to the original task. **Interrupt and send** waits for the confirmed turn to finish before delivering new instructions.

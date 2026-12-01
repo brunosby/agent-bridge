@@ -10,7 +10,13 @@ import { workflowMarkers } from '../../public/js/core/workflow-markers.js';
 import { isCompacting } from './compaction-state.ts';
 import { reportContext, stopCompaction } from './compaction.ts';
 import { checkGrowth, readTaskBlocks, requestSpec, stopWatching } from './task-workflow.ts';
-import { closeShellApproval, mayBypassApproval, processShellApproval } from './shell-approvals.ts';
+import {
+  READ_ONLY_BYPASS_NOTE,
+  bypassReadOnlyTest,
+  closeShellApproval,
+  mayBypassApproval,
+  processShellApproval,
+} from './shell-approvals.ts';
 import { parseMilestoneMarkers } from '../../public/js/core/milestone-markers.js';
 import {
   cancelMilestoneDecision,
@@ -346,6 +352,11 @@ export function wireAgent(owner: Conversation, id: string, agent: Agent): void {
       const publication = await reviewPublication(agent, ev, owner.workDir, hit);
       if (S.conv !== owner || owner.agents[id] !== agent || !agent.approvals.has(ev.requestId)) return;
       const spec = owner.team.find((member) => member.id === id);
+      const readOnlyBypass = Boolean(spec?.bypass && (S.roles[spec.role]?.canEdit ?? 'none') === 'none');
+      if (!publication && !hit && readOnlyBypass && bypassReadOnlyTest(owner, agent, ev)) {
+        publish({ kind: 'autoApproved', agent: id, title: 'Project test command (read-only role with bypass)', detail: ev.detail });
+        return;
+      }
       if (!publication && spec?.bypass && mayBypassApproval(ev, (S.roles[spec.role]?.canEdit ?? 'none') === 'none', Boolean(hit))) {
         agent.respondApproval(ev.requestId, 'accept');
         publish({ kind: 'autoApproved', agent: id, title: ev.title, detail: ev.detail });
@@ -357,6 +368,7 @@ export function wireAgent(owner: Conversation, id: string, agent: Agent): void {
         return;
       }
       if (!publication && hit) ev.warning = hit;
+      else if (!publication && readOnlyBypass && ev.commandApproval) ev.notice = READ_ONLY_BYPASS_NOTE;
       ev.title = ev.title.replace(/^(Claude|Codex|OpenCode)\b/, '@' + id);
       markApprovalReady(agent, ev.requestId);
       armApprovalTimeout(id, ev);
