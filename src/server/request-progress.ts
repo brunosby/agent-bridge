@@ -273,7 +273,8 @@ export function pendingWork(owner: Conversation): Wait[] {
       task.requestSeq ?? forTask(owner, task.id)?.seq,
     );
   for (const member of owner.team) {
-    if (owner.providerChanges.has(member.id)) add('Switching provider', undefined, undefined, member.id);
+    if (owner.providerChanges.has(member.id))
+      add(owner.folderChanges?.has(member.id) ? 'Changing folder' : 'Switching provider', undefined, undefined, member.id);
     if (owner.agents[member.id]?.approvals.size && !waits.some((w) => w.agent === member.id && w.action === 'Open approval'))
       add('Pending approval', 'Open approval', undefined, member.id);
     if (

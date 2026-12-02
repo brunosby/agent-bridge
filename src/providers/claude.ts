@@ -36,6 +36,11 @@ export class ClaudeAgent extends EventEmitter implements Agent {
   available: boolean;
   unavailableReason: string | null;
   stderrTail: string;
+  get resumeFailed() {
+    return Boolean(
+      this.sessionId && /no conversation found|(?:session|conversation)[^\n]*(?:not found|does not exist)/i.test(this.stderrTail),
+    );
+  }
   sessionId: string | null;
   unconfirmed = new Map<string, string | undefined>();
   activeBatch: { uuid: string; taskIds: string[] } | null = null;

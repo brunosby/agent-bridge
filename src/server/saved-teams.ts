@@ -11,7 +11,20 @@ import { hasPendingSend } from './routing.ts';
 import { revokeReviewClient } from './review-mcp.ts';
 import { publish, publishState } from './events.ts';
 
-type Member = Pick<AgentSpec, 'name' | 'driver' | 'role' | 'model' | 'effort'>;
+import { createWorktree, WorktreeUnavailable } from '../workspace/worktree.ts';
+import { captureProject } from './project.ts';
+
+type Member = Pick<AgentSpec, 'name' | 'driver' | 'role' | 'model' | 'effort'> & { worktree: boolean };
+
+export async function provisionTeamWorktree(owner: Conversation, spec: AgentSpec) {
+  try {
+    spec.worktree = await createWorktree({ repoDir: owner.workDir, conversationId: owner.id, agentId: spec.id, newActivation: true });
+    spec.cwd = spec.worktree.path;
+  } catch (error) {
+    if (!(error instanceof WorktreeUnavailable)) throw error;
+    return `${spec.name} will use the project folder. ${error.message}`;
+  }
+}
 type Template = { name: string; members: Member[] };
 export function templateMembers(members: Partial<AgentSpec>[], validate = true): Member[] {
   if (!Array.isArray(members) || !members.length) throw new Error('A team needs at least one agent.');
@@ -23,7 +36,7 @@ export function templateMembers(members: Partial<AgentSpec>[], validate = true):
     const name = validateNameFormat(a.name || defaultName(a.driver, a.role));
     if (names.has(name.toLowerCase())) throw new Error('Agent names must be unique.');
     names.add(name.toLowerCase());
-    return { name, role: a.role, driver: a.driver, model: a.model || null, effort: a.effort || null };
+    return { name, role: a.role, driver: a.driver, model: a.model || null, effort: a.effort || null, worktree: Boolean(a.worktree) };
   });
 }
 export function savedTeams(): { teams: Template[]; defaultTeamName: string | null } {
@@ -41,7 +54,7 @@ export function chosenTeam(name: unknown) {
   if (key === null || key === '') return undefined;
   const item = teams.find((t) => t.name === key);
   if (!item) throw new Error('This saved team no longer exists.');
-  return item.members.map((a) => ({ ...a, bypass: false }));
+  return item.members.map(({ worktree, ...member }) => ({ ...member, ownWorktree: worktree === true, bypass: false }));
 }
 function teamName(value: unknown) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 64 || /[\r\n\t]/.test(value))
@@ -124,7 +137,23 @@ export async function applyTeam(body: Record<string, any>) {
   const remaining = blockers(owner);
   if (remaining.length) return { pending: remaining };
   // Build every replacement first. Publish a single roster change before awaiting process shutdown.
-  const next = choices.map((a, i) => ({ ...a, id: 'a' + (owner.nextAgent + i + 1), bypass: false }));
+  const next: AgentSpec[] = choices.map((a, i) => ({ ...a, id: 'a' + (owner.nextAgent + i + 1), bypass: false }));
+  const warnings: string[] = [];
+  const nextId = owner.nextAgent;
+  for (const [i, spec] of next.entries()) {
+    if (!template[i].ownWorktree) continue;
+    const warning = await provisionTeamWorktree(owner, spec);
+    if (warning) warnings.push(warning);
+  }
+  if (
+    owner !== S.conv ||
+    version !== owner.rosterVersion ||
+    nextId !== owner.nextAgent ||
+    JSON.stringify(template) !== JSON.stringify(chosenTeam(body.name))
+  )
+    throw new Error('The team changed. Review the choices again.');
+  const pendingAfterPreparation = blockers(owner);
+  if (pendingAfterPreparation.length) return { pending: pendingAfterPreparation };
   const replacements = next.map((spec) => buildAgent(owner, spec));
   const previous = Object.values(owner.agents);
   for (const { id, name, role, driver } of owner.team) {
@@ -137,6 +166,9 @@ export async function applyTeam(body: Record<string, any>) {
   owner.nextAgent += next.length;
   owner.rosterVersion++;
   for (const a of replacements) installAgent(owner, a);
+  for (const spec of next) if (spec.cwd) captureProject(owner, spec.cwd, true);
+  if (next.some((spec) => spec.cwd)) publish({ kind: 'projectBaseline', project: owner.project });
+  for (const text of warnings) publish({ kind: 'system', text });
   publish({ kind: 'system', text: 'Applied team ' + body.name + '.' });
   publishState();
   await Promise.all(previous.map((a) => a.shutdown().catch(() => {})));

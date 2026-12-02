@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 ### Added
 
+- Idle agents can switch between the project folder and their own Git worktree from agent details. Each activation creates a fresh branch. Returning keeps the files and asks for confirmation when changes are uncommitted. Saved teams remember the choice.
 - The orchestrator automatically compacts its context after a finished result when idle. You can turn this off in **Settings > Conversation flow** or use **Compact context** in a supported agent’s details. Messages and hand-offs stay in order while compaction runs.
 - Agent cards show the latest context estimate. After compaction, the chat reports how many input tokens the next model call used, when the provider supplies that measurement.
 - With bypass on, a read-only role runs the project's own test command without asking when its test files are tracked in Git, including simple output filters and `time`. Inline scripts, loops and other commands still ask. The bypass message and approval cards say what bypass does not cover for read-only roles.

@@ -90,6 +90,10 @@ export function milestonePending(owner: Conversation) {
       ? { reason: 'Milestone in progress' }
       : undefined;
 }
+export function changingMilestones(owner: Conversation) {
+  return Boolean(flows.get(owner)?.busy);
+}
+
 export function hasActiveMilestones(owner: Conversation) {
   const flow = flows.get(owner);
   return owner.routingMode === 'orchestrator' && Boolean(flow && activeMilestone(flow));
@@ -260,6 +264,7 @@ export async function resolveMilestonePlan(
     publishState();
     return;
   }
+  if (owner.providerChanges.size) throw new Error('Wait for the agent update to finish before approving milestones.');
   const items = normalizeMilestones(rows ?? proposal.draft);
   const check = command ?? (proposal.saved ? proposal.command : '');
   if (typeof check !== 'string' || check.length > 400 || /[\r\n\0]/.test(check)) throw new Error('Enter a single verification command.');

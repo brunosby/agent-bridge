@@ -2,6 +2,7 @@ import { matchesRole, sortModels } from '../core/agent-view.js';
 // "Add agent" dialog.
 import { $, closeDialog } from '../core/dom.js';
 import { roleOf, store } from '../core/store.js';
+import { sharedEditorWarning } from './agent-worktree.js';
 import { api } from '../core/api.js';
 let customization = null;
 
@@ -170,13 +171,8 @@ export function updateAddHints() {
       `This will be agent number ${store.state.team.length + 1}. Every agent spends its own tokens, and each hand-off is a paid turn.`,
     );
   }
-  const addRoleObj = roleOf($('addRole').value);
-  const editors = store.state.team.filter((a) => roleOf(a.role)?.canEdit === 'all' && !a.worktree);
-  if (addRoleObj?.canEdit === 'all' && editors.length && !$('addWorktree').checked) {
-    msgs.push(
-      `${editors.map((a) => a.name).join(', ')} already edit${editors.length === 1 ? 's' : ''} this folder. Two agents editing the same files make conflicting changes: tick "Own git worktree" or give them separate areas.`,
-    );
-  }
+  const warning = sharedEditorWarning(role);
+  if (warning && !$('addWorktree').checked) msgs.push(warning);
   if (same)
     msgs.push(
       `There ${same === 1 ? 'is already 1 agent' : `are already ${same} agents`} on this provider: they share the same plan quota and reach its usage limit sooner.`,

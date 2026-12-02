@@ -114,6 +114,10 @@ test('two approved milestones create scoped commits and a final review without s
       command: 'node -e "process.exit(0)"',
     });
     const first = await bridge.waitFor((event) => event.kind === 'milestoneCommitProposed' && event.milestone.number === 1);
+    await assert.rejects(
+      bridge.api('worktree', { agent: 'a2', on: true, conversationId: bridge.state().conversationId }),
+      /Finish or close the milestones/,
+    );
     assert.equal(first.message, 'Milestone 1: Schema');
     assert.deepEqual(first.files, [{ workspace: 'Project', paths: ['model.txt'] }]);
     assert.equal(project.git('rev-parse', 'HEAD'), project.head);

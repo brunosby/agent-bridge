@@ -85,6 +85,7 @@ test('an explicit Codex steer rejection leaves the input for the next turn', asy
   assert.equal(sent.length, 2);
   agent.handleNotification('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
   assert.equal(sent[2].method, 'turn/start');
+  assert.equal(sent[2].params.cwd, agent.cwd);
   agent.handle({ id: sent[2].id, result: { turn: { id: 'turn-2' } } });
   await settle();
   agent.handleNotification('turn/completed', { turn: { id: 'turn-2', status: 'completed' } });

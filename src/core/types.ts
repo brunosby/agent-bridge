@@ -187,6 +187,7 @@ export interface Agent extends EventEmitter {
   approvals: Map<string, unknown>;
   sessionId?: string | null;
   threadId?: string | null;
+  resumeFailed?: boolean;
   commands?: { name: string; description: string }[];
   isDestructive?: (input: { command?: string; cwd?: string; deletePaths?: string[] }) => Promise<string | null>;
   compact?(instructions: string, signal: AbortSignal): Promise<{ compacted: boolean; before?: number }>;
@@ -356,6 +357,7 @@ export interface Conversation {
   rosterSeen: Record<string, number>;
   pendingRoleNote: Record<string, string>;
   providerChanges: Set<string>;
+  folderChanges?: Set<string>;
   providerHandoffs: Map<string, ProviderHandoff>;
   lastSender: Record<string, string>;
   lastUserText?: string;

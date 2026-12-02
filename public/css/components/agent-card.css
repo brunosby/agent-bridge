@@ -203,6 +203,7 @@
   flex-basis: 12rem;
 }
 
+.agent-details__workspace label,
 .agent-details label.bypass {
   display: flex;
   align-items: center;

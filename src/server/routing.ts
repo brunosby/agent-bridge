@@ -829,6 +829,10 @@ export function userTargets(target?: string, prefix?: string) {
 
 const pendingUserSends = new WeakMap<Conversation, Promise<void>>();
 
+export function pendingUserSend(owner: Conversation) {
+  return pendingUserSends.get(owner);
+}
+
 export function hasPendingSend(owner: Conversation) {
   return pendingUserSends.has(owner);
 }

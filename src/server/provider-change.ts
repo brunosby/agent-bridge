@@ -14,12 +14,12 @@ import { revokeShellApprovals } from './shell-approvals.ts';
 import { S } from './state.ts';
 import { buildAgent, installAgent, providerBlocked, startAgent, validateAgentChoice } from './team.ts';
 
-function checkIdle(owner: Conversation, agent: Agent): void {
+export function checkIdle(owner: Conversation, agent: Agent, change = 'changing provider'): void {
   if (S.conv !== owner || owner.agents[agent.id] !== agent) throw new Error('The conversation or agent changed. Try again.');
   if (agentOperationPending(agent) || statusOf(agent).availability === 'starting')
-    throw new Error('Wait for the current agent update to finish before changing provider.');
+    throw new Error(`Wait for the current agent update to finish before ${change}.`);
   if (agent.busy || isCompacting(agent) || agent.approvals.size || isPreparingDelivery(owner, agent.id))
-    throw new Error('Use Stop or wait for the agent to finish before changing provider.');
+    throw new Error(`Use Stop or wait for the agent to finish before ${change}.`);
 }
 
 export async function changeProvider(id: string, input: { driver: unknown; model?: unknown; effort?: unknown }) {

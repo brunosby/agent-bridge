@@ -11,7 +11,7 @@ test('named teams replace idle rosters atomically, retain history, and never res
   const initial = await b.waitFor((e) => e.kind === 'state' && e.team.every((a) => a.status.availability === 'ready'));
   const change = (operation, extra = {}) => b.api('manageTeam', { operation, name: 'Review', ...extra });
   const result = await change('save');
-  assert.deepEqual(Object.keys(result.teams[0].members[0]).sort(), ['driver', 'effort', 'model', 'name', 'role']);
+  assert.deepEqual(Object.keys(result.teams[0].members[0]).sort(), ['driver', 'effort', 'model', 'name', 'role', 'worktree']);
   await assert.rejects(change('save'), /Confirm replacement/);
   const apply = () => b.api('applyTeam', { name: 'Review', conversationId: initial.conversationId });
   assert.match((await apply()).pending.join(' '), /Pause/);

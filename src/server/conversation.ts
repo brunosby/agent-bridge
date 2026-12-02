@@ -1,4 +1,4 @@
-import { chosenTeam } from './saved-teams.ts';
+import { chosenTeam, provisionTeamWorktree } from './saved-teams.ts';
 import { agentRequest, withRequest, originPlan, restoreProgress, register } from './request-progress.ts';
 import { activateSecretPatterns, loggingPrefixes } from '../workspace/secret-patterns.ts';
 import { markApprovalReady } from './shell-approvals.ts';
@@ -53,11 +53,11 @@ import { flushMentionStreams, recordMessageFragment } from './mention-stream.ts'
 export interface OpenOptions {
   workDir: string;
   restoreId?: string | null;
-  team?: Partial<AgentSpec>[];
+  team?: (Partial<AgentSpec> & { ownWorktree?: boolean })[];
   routingMode?: string;
 }
 
-function prepareConversation({ workDir, restoreId, team, routingMode }: OpenOptions) {
+async function prepareConversation({ workDir, restoreId, team, routingMode }: OpenOptions) {
   let saved = null;
   if (restoreId) {
     saved = loadConversation(LOGS_DIR, restoreId);
@@ -112,10 +112,11 @@ function prepareConversation({ workDir, restoreId, team, routingMode }: OpenOpti
     if (!S.conv || S.conv === owner) publish({ kind: 'error', text });
   });
   try {
+    const warnings: string[] = [];
     for (const t of team || defaultTeam()) {
       const driver = DRIVERS[t.driver] ? t.driver : 'claude';
       const role = t.role || 'coder';
-      const spec = {
+      const spec: AgentSpec = {
         id: t.id && /^a\d+$/.test(t.id) ? t.id : `a${owner.nextAgent + 1}`,
         name: uniqueName(t.name || defaultName(driver, role), Boolean(saved), owner),
         driver,
@@ -132,6 +133,10 @@ function prepareConversation({ workDir, restoreId, team, routingMode }: OpenOpti
         cwd: t.cwd && t.worktree && fs.existsSync(t.cwd) ? t.cwd : undefined,
         worktree: t.cwd && t.worktree && fs.existsSync(t.cwd) ? t.worktree : undefined,
       };
+      if (!saved && (t.ownWorktree || t.worktree === true)) {
+        const warning = await provisionTeamWorktree(owner, spec);
+        if (warning) warnings.push(warning);
+      }
       owner.nextAgent = Math.max(owner.nextAgent, Number(spec.id.slice(1)));
       owner.team.push(spec);
       createAgent(spec, owner);
@@ -148,24 +153,25 @@ function prepareConversation({ workDir, restoreId, team, routingMode }: OpenOpti
     }
     owner.succession = workflow?.succession ?? undefined;
     if (saved) restoreMilestoneViews(owner, saved.events.findLast((event) => event.kind === 'milestoneProgress')?.milestones);
-    return { owner, saved };
+    return { owner, saved, warnings };
   } catch (error) {
     transcript.destroy();
     throw error;
   }
 }
 
-function activateConversation({ owner, saved }: ReturnType<typeof prepareConversation>) {
+function activateConversation({ owner, saved, warnings }: Awaited<ReturnType<typeof prepareConversation>>) {
   activateSecretPatterns(owner.workDir);
   S.conv = owner;
   S.history = saved ? saved.events : [];
   S.seq = Math.max(S.seq, saved?.lastSeq || 0);
   if (!saved) publish({ kind: 'projectBaseline', project: owner.project });
+  for (const text of warnings) publish({ kind: 'system', text });
   return { saved };
 }
 
-export function openConversation(options: OpenOptions) {
-  return activateConversation(prepareConversation(options));
+export async function openConversation(options: OpenOptions) {
+  return activateConversation(await prepareConversation(options));
 }
 
 async function closeActiveConversation() {
@@ -208,7 +214,7 @@ export function startAgents() {
 
 export function wireAgent(owner: Conversation, id: string, agent: Agent): void {
   let silence: NodeJS.Timeout | undefined;
-  const changeId = owner.team.find((member) => member.id === id)?.providerChangeId;
+  const member = owner.team.find((spec) => spec.id === id);
   agent.on('event', (event: AgentEvent) => {
     if (event.kind !== 'turnEnd' && event.kind !== 'approval') return handleEvent(event);
     return withRequest(owner, agentRequest(owner, id, event.taskIds), () => handleEvent(event));
@@ -255,6 +261,7 @@ export function wireAgent(owner: Conversation, id: string, agent: Agent): void {
       return;
     }
     // Provider message and tool keys are only unique within their own session.
+    const changeId = member?.providerChangeId;
     const ev = changeId && typeof event.key === 'string' ? { ...event, key: changeId + ':' + event.key } : event;
     if (
       (ev.kind === 'delta' || ev.kind === 'text') &&
@@ -571,7 +578,7 @@ export function checkTokenLimit() {
 }
 
 async function switchConversation(options: OpenOptions) {
-  const next = prepareConversation(options);
+  const next = await prepareConversation(options);
   const savedPrevious = await closeActiveConversation();
   activateConversation(next);
   resetClients();

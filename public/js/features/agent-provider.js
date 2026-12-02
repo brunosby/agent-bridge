@@ -45,9 +45,13 @@ export function providerForm(id, showCurrentModel) {
     const working = agent.busy || agent.waitingApproval;
     driver.disabled = submitting || switching || mustWait;
     apply.disabled = loading || driver.disabled || Boolean(working);
-    if (switching) message.textContent = 'Switching provider...';
+    if (switching) message.textContent = agent.changingFolder ? 'Changing folder...' : 'Switching provider...';
     else if (working && !choices.hidden) message.textContent = 'Use Stop or wait for this agent to finish before changing provider.';
-    else if (!submitting && (message.textContent === 'Switching provider...' || message.textContent.includes('before changing provider.')))
+    else if (
+      !submitting &&
+      (['Switching provider...', 'Changing folder...'].includes(message.textContent) ||
+        message.textContent.includes('before changing provider.'))
+    )
       message.textContent = '';
   }
 

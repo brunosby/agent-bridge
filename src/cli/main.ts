@@ -12,7 +12,7 @@ import { APP_DIR, LOGS_DIR, config, port, setting } from '../config/settings.ts'
 import { closeConversation, openConversation, startAgents } from '../server/conversation.ts';
 import { logError, publish, publishState } from '../server/events.ts';
 import { clients } from '../server/state.ts';
-import { server } from '../server/http.ts';
+import { notifyFirstConversationReady, server } from '../server/http.ts';
 import { setReviewMcpPort } from '../server/review-mcp.ts';
 import { ROUTING_MODES } from '../core/prompts.ts';
 setupLogFile();
@@ -25,10 +25,10 @@ if (argv.resume) {
   if (!exists) fail(argv.resume === true ? 'no earlier conversation to resume' : `conversation ${argv.resume} not found in ${LOGS_DIR}`);
 }
 
-function initializeConversation() {
+async function initializeConversation() {
   try {
     const workDir = typeof argv.cwd === 'string' ? argv.cwd : config.workDir || process.cwd();
-    const { saved } = openConversation({ workDir: path.resolve(workDir), restoreId });
+    const { saved } = await openConversation({ workDir: path.resolve(workDir), restoreId });
     if (saved)
       publish({
         kind: 'system',
@@ -92,8 +92,9 @@ server.on('instance-key', (reply: (key: string) => void) => reply(instanceKey));
 server.on('open-browser', () => openBrowser(browserSession.openUrl(listeningPort())));
 if (argv['session-stdin']) await browserSession.inherit(process.stdin);
 if (!reopened)
-  server.listen(port, '127.0.0.1', () => {
-    initializeConversation();
+  server.listen(port, '127.0.0.1', async () => {
+    await initializeConversation();
+    notifyFirstConversationReady();
     if (argv.hidden && !restoreId) fs.writeFileSync(instanceFile, String(listeningPort()), { mode: 0o600 });
     setBridgePort(listeningPort());
     setReviewMcpPort(listeningPort());

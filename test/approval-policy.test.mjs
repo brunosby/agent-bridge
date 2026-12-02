@@ -65,9 +65,12 @@ test('overdue Codex control requests identify the stage and keep the saved threa
   await assert.rejects(agent.request('initialize', {}, 5), /initialize timed out/);
   assert.equal(agent.waiting.size, 0);
   const methods = [];
-  agent.request = async (method) => {
+  agent.request = async (method, params) => {
     methods.push(method);
-    if (method === 'thread/resume') throw Error('transport timeout');
+    if (method === 'thread/resume') {
+      assert.equal(params.cwd, agent.cwd);
+      throw Error('transport timeout');
+    }
     return {};
   };
   await assert.rejects(agent.handshake(), /transport timeout/);

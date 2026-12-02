@@ -42,7 +42,21 @@ test('agent card shows the role and a short model name, with the full id and eff
     };
 
     renderCard(agent);
-    const { el, compact, context } = cards[agent.id];
+    const { workspace, el, compact, context } = cards[agent.id];
+    const ownFolder = workspace.box.querySelector('input');
+    assert.equal(ownFolder.checked, false);
+    workspace.update({ ...agent, worktree: { branch: 'isolated' }, cwd: 'worktree', busy: true });
+    assert.equal(ownFolder.checked, true);
+    assert.equal(ownFolder.disabled, true);
+    assert.match(workspace.box.textContent, /worktree · isolated/);
+    const { sharedEditorWarning } = await import('../public/js/features/agent-worktree.js');
+    store.catalog.roles.push({ id: 'coder', canEdit: 'all' });
+    store.state.team = [
+      { id: 'a1', role: 'coder', name: 'One' },
+      { id: 'a2', role: 'coder', name: 'Two' },
+    ];
+    assert.match(sharedEditorWarning({ canEdit: 'all' }, 'a1'), /^Two already edits/);
+    assert.equal(sharedEditorWarning({ canEdit: 'none' }, 'a1'), '');
     assert.equal(compact.hidden, true);
     assert.equal(context.hidden, true);
     renderCard({ ...agent, supportsCompaction: true, canCompact: true, contextTokens: 230000 });

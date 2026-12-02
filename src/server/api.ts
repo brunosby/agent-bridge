@@ -23,6 +23,7 @@ import { LOGS_DIR, ROLES_DIR, SETTINGS, config, safeRegex, saveLocalConfig, sett
 import { ROUTING_MODES } from '../core/prompts.ts';
 import { canQueueWork } from '../core/agent-status.ts';
 import { agentOperationPending, runAgentOperation } from './agent-lifecycle.ts';
+import { changeWorktree } from './worktree-change.ts';
 import { changeProvider } from './provider-change.ts';
 import { finishProviderDeliveries } from './delivery.ts';
 import { newConversation, restoreConversation, saveSettings, settingsView } from './conversation.ts';
@@ -76,6 +77,7 @@ export async function api(action: string, body: Record<string, any>): Promise<un
   if (agentMutations.has(action) && (action !== 'interrupt' || body.agent !== undefined)) {
     const id = textField(body.agent, 'agent ID')!;
     const owner = S.conv;
+    if (owner?.folderChanges?.has(id)) throw new Error('This agent is changing folder. Try again when it finishes.');
     if (owner?.providerChanges.has(id)) throw new Error('This agent is switching provider. Try again when it finishes.');
     const agent = owner && Object.hasOwn(owner.agents, id) ? owner.agents[id] : undefined;
     if (
@@ -509,6 +511,8 @@ async function dispatch(action: string, body: Record<string, any>): Promise<unkn
       }));
       return { models };
     }
+    case 'worktree':
+      return changeWorktree(textField(body.agent, 'agent ID')!, body.on, body.conversationId, body.confirmBranch);
     case 'changeProvider': {
       const conversationId = textField(body.conversationId, 'conversation ID', true);
       if (conversationId && conversationId !== S.conv.id) throw new Error('conversation changed before switching provider');

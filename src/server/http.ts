@@ -44,6 +44,11 @@ export const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+export let notifyFirstConversationReady: () => void;
+const firstConversationReady = new Promise<void>((resolve) => {
+  notifyFirstConversationReady = resolve;
+});
+
 export const server = http.createServer(async (req, res) => {
   let pathname = '/';
   try {
@@ -55,6 +60,7 @@ export const server = http.createServer(async (req, res) => {
     if (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host.replace(/:80$/, '')) return send(res, 403, 'forbidden');
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     pathname = url.pathname;
+    await firstConversationReady;
     if (req.method === 'POST' && pathname === '/session') {
       let body;
       try {

@@ -155,6 +155,7 @@ export function teamState(waits?: ReturnType<typeof pendingWork>) {
       cwd: a?.cwd || S.conv.workDir,
       worktree: spec.worktree || null,
       busy: Boolean(a?.busy),
+      changingFolder: Boolean(S.conv.folderChanges?.has(spec.id)),
       compacting: isCompacting(a),
       supportsCompaction: Boolean(a?.compact),
       canCompact: Boolean(waits && a && canCompact(S.conv, a, waits)),

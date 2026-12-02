@@ -77,7 +77,7 @@ export function describeAgent(agent) {
     available: availability === 'ready',
     switching: availability === 'switching_provider',
     retry: !['ready', 'starting', 'switching_provider'].includes(availability),
-    label: labels[availability === 'ready' ? activity : availability] || labels.unavailable,
+    label: agent.changingFolder ? 'changing folder' : labels[availability === 'ready' ? activity : availability] || labels.unavailable,
     activity,
   };
 }

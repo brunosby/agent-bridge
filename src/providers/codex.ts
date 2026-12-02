@@ -210,7 +210,7 @@ export class CodexAgent extends EventEmitter implements Agent {
       // Threads are archived when a conversation closes (see shutdown); bring it back before resuming.
       await this.request('thread/unarchive', { threadId: this.threadId || c.resumeThreadId }).catch(() => {});
       try {
-        res = await this.request('thread/resume', { threadId: this.threadId || c.resumeThreadId, config: reviewConfig });
+        res = await this.request('thread/resume', { threadId: this.threadId || c.resumeThreadId, cwd: this.cwd, config: reviewConfig });
       } catch (err) {
         if (
           !(err instanceof CodexResponseError) ||
@@ -325,7 +325,11 @@ export class CodexAgent extends EventEmitter implements Agent {
     const taskIds = inputTaskIds(batch);
     const text = batch.map((input) => input.text).join('\n\n');
     try {
-      const params: Record<string, unknown> = { threadId: this.threadId, input: [{ type: 'text', text, text_elements: [] }] };
+      const params: Record<string, unknown> = {
+        threadId: this.threadId,
+        cwd: this.cwd,
+        input: [{ type: 'text', text, text_elements: [] }],
+      };
       // Always send the model explicitly (the account default when none is chosen), so switching back to default is unambiguous.
       const model = this.config.model || this.models?.find((m) => m.isDefault)?.value;
       if (model) params.model = model;

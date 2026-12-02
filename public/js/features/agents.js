@@ -4,6 +4,7 @@ import { agentInitials, agentWarnings, describeAgent, modelInfo, sortModels } fr
 import { $, fmtTokens, h } from '../core/dom.js';
 import { agentOf, cards, roleOf, store } from '../core/store.js';
 import { openAddDialog } from './add-agent.js';
+import { worktreeControl } from './agent-worktree.js';
 import { providerForm } from './agent-provider.js';
 import { updatePending } from './approvals.js';
 import { api } from '../core/api.js';
@@ -206,7 +207,8 @@ export function renderCard(a) {
     const switchProvider = providerForm(a.id, (show) => {
       model.hidden = effort.hidden = !show;
     });
-    details.append(meta, warn, rename, row, rec, switchProvider.form, actions);
+    const workspace = worktreeControl(a.id);
+    details.append(meta, warn, rename, row, rec, workspace.box, switchProvider.form, actions);
 
     el.onclick = () => {
       detailsDialog.dataset.agent = a.id;
@@ -236,6 +238,7 @@ export function renderCard(a) {
       remove,
       saveName,
       switchProvider,
+      workspace,
       role,
       model,
       effort,
@@ -291,6 +294,7 @@ export function renderCard(a) {
   c.saveName.dataset.switching = availability.switching ? 'true' : '';
   c.bypass.checked = a.bypass;
   c.switchProvider.update(a);
+  c.workspace.update(a);
 
   // role select
   if (document.activeElement !== c.role) {
