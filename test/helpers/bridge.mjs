@@ -78,7 +78,12 @@ export async function startBridge({ team, rules, settings = {}, resume, defaultS
   const token = randomBytes(18).toString('hex');
   child.stdin.write(token);
   running.add(child);
-  child.on('exit', () => running.delete(child));
+  const exited = new Promise((resolve) => {
+    child.once('exit', (code) => {
+      running.delete(child);
+      resolve(code);
+    });
+  });
   let output = '';
   child.stdout.on('data', (d) => (output += d));
   child.stderr.on('data', (d) => (output += d));
@@ -149,8 +154,9 @@ export async function startBridge({ team, rules, settings = {}, resume, defaultS
 
   async function stop() {
     ctrl.abort();
-    child.kill();
-    await sleep(100);
+    // Closing the parent pipe lets the server drain its transcript before a test restores it.
+    if (child.stdin?.writable) child.stdin.end();
+    await exited;
   }
 
   return { token, api, events, waitFor, state, nameOf, stop, root, work, logs, port, child };
