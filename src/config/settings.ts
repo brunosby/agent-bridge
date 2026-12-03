@@ -58,6 +58,7 @@ export const SETTINGS: Record<string, SettingDef> = {
   sensitiveModelPatterns: { type: 'list', default: ['big-pickle', 'stealth', ':free', '-free'] },
   destructivePatterns: { type: 'list', default: DEFAULT_DESTRUCTIVE_PATTERNS },
   deletionPatterns: { type: 'list', default: DEFAULT_DELETION_PATTERNS },
+  startupView: { type: 'enum', values: ['last', 'conversations'], default: 'last' },
   openBrowser: { type: 'boolean', default: true },
 };
 export const setting = (key: string): any => config[key] ?? SETTINGS[key].default;

@@ -57,7 +57,7 @@ export function updatePending() {
   const count = $('pendingCount');
   count.hidden = n === 0;
   count.textContent = n + (n === 1 ? ' pending request' : ' pending requests');
-  const base = store.state ? `Agent Bridge · ${store.state.workDir}` : 'Agent Bridge';
+  const base = store.state?.workDir ? `Agent Bridge · ${store.state.workDir}` : 'Agent Bridge';
   document.title = n ? `(${n}) Approval needed · ${base}` : base;
 }
 

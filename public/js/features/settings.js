@@ -57,6 +57,7 @@ export const SETTING_LABELS = {
   deletionPatterns: ['Deletion commands', 'One regex per line. Bypass approves them only for single files inside the project folder.'],
   recommendRoles: ['Recommend roles', 'Let the orchestrator suggest additions to the team for substantial work.'],
   milestoneCommitMode: ['Commit at milestones', 'Ask before each commit or commit automatically after the approved checks.'],
+  startupView: ['On startup', 'Choose what opens when you start Agent Bridge.'],
   openBrowser: ['Open the browser at start', ''],
 };
 
@@ -64,6 +65,7 @@ export const SETTING_LABELS = {
 export const SETTING_LAYOUT = {
   userName: ['general', 'You', 'string'],
   progressLayout: ['general', 'Layout', 'enum'],
+  startupView: ['general', 'Start and notifications', 'enum'],
   openBrowser: ['general', 'Start and notifications', 'boolean'],
   routingMode: ['flow', 'Routing', 'enum'],
   autoRelay: ['flow', 'Routing', 'boolean'],

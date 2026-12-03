@@ -15,6 +15,7 @@
   background: var(--color-masthead);
   color: var(--color-masthead-text);
   padding: var(--space-2) var(--workspace-gutter);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-brand) 30%, var(--color-masthead));
 }
 
 .toolbar {
@@ -177,10 +178,10 @@
 }
 
 .add-agent {
-  justify-self: start;
+  width: 100%;
   color: var(--color-action-text);
   background: transparent;
-  border-color: transparent;
+  border: 1px dashed var(--color-control-border);
   font-weight: 600;
   font-size: var(--text-sm);
 }

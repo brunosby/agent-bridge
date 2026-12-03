@@ -163,6 +163,7 @@ async function prepareConversation({ workDir, restoreId, team, routingMode }: Op
 function activateConversation({ owner, saved, warnings }: Awaited<ReturnType<typeof prepareConversation>>) {
   activateSecretPatterns(owner.workDir);
   S.conv = owner;
+  delete S.startupNotice;
   S.history = saved ? saved.events : [];
   S.seq = Math.max(S.seq, saved?.lastSeq || 0);
   if (!saved) publish({ kind: 'projectBaseline', project: owner.project });

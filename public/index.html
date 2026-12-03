@@ -34,10 +34,10 @@
           <div class="section-heading">
             <h2 id="teamTitle">Team</h2>
             <button id="openTeams" class="btn" aria-label="Manage teams">Manage</button>
-            <button id="addAgent" class="btn add-agent">+ Add agent</button>
           </div>
           <div class="team-bar">
             <section id="agents" class="agents" aria-label="Agents"></section>
+            <button id="addAgent" class="btn add-agent">+ Add agent</button>
             <output id="reorderNotice" class="visually-hidden" aria-live="polite"></output>
           </div>
         </section>
@@ -195,19 +195,40 @@
         <button class="btn btn--icon close" data-close="convDialog" aria-label="Close">✕</button>
       </div>
       <div class="dialog__body">
-        <div class="new-conv">
-          <input id="newWorkDir" placeholder="Project folder for a new conversation" aria-label="Project folder for a new conversation" />
-          <label
-            >Team
-            <select id="newTeam"></select
-          ></label>
-          <button id="newConversation" class="btn btn--primary">New conversation</button>
+        <p id="convNotice" class="hint" role="status" hidden></p>
+        <section class="conversation-create" aria-labelledby="newConversationHeading">
+          <h3 id="newConversationHeading">Start a conversation</h3>
+          <div class="new-conv">
+            <div class="project-field">
+              <label for="newWorkDir">Project folder</label>
+              <div class="project-path">
+                <input id="newWorkDir" placeholder="Enter a folder path" />
+                <button id="browseWorkDir" class="btn" type="button" hidden>Browse…</button>
+              </div>
+            </div>
+            <label class="team-field" for="newTeam">Team<select id="newTeam"></select></label>
+            <button id="newConversation" class="btn btn--primary">New conversation</button>
+          </div>
+          <label id="recentFolderField" hidden>Recent folders<select id="recentFolders"></select></label>
+        </section>
+        <section class="conversation-history" aria-labelledby="historyHeading">
+          <h3 id="historyHeading">Conversation history</h3>
+          <p class="hint">Restore a conversation to reopen its messages and team sessions.</p>
+          <div id="convList" class="list"></div>
+        </section>
+      </div>
+    </dialog>
+
+    <dialog id="folderRequestDialog" class="dialog dialog--narrow" aria-labelledby="folderRequestTitle">
+      <div class="dialog__head"><h2 id="folderRequestTitle" class="dialog__title">Open a new conversation?</h2></div>
+      <div class="dialog__body">
+        <p id="requestedFolderPath" class="folder-path" dir="auto"></p>
+        <p id="folderRequestWarning" class="warning-box" hidden>Opening this folder will interrupt the current work.</p>
+        <p id="folderRequestError" role="status" class="hint"></p>
+        <div class="actions">
+          <button id="cancelFolderRequest" class="btn" autofocus>Cancel</button>
+          <button id="acceptFolderRequest" class="btn btn--primary">Open conversation</button>
         </div>
-        <p class="hint">
-          Restoring shows the old messages again and brings back the whole team (agents, roles, models) with their sessions. A new
-          conversation starts with the selected team.
-        </p>
-        <div id="convList" class="list"></div>
       </div>
     </dialog>
 

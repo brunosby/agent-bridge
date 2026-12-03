@@ -21,6 +21,10 @@ export interface ConversationSummary {
 export const LOGS_DIR_NAME = 'logs';
 const ID_PATTERN = /^[0-9A-Za-z_-]+$/;
 
+export function hasSavedConversation(logsDir: string, id: string) {
+  return ID_PATTERN.test(id) && fs.statSync(path.join(logsDir, id, 'transcript.jsonl'), { throwIfNoEntry: false })?.isFile() === true;
+}
+
 export function parseTranscriptLine(line: string): BridgeEvent | null {
   try {
     const event = JSON.parse(line);

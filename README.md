@@ -37,7 +37,7 @@ On desktop, drag the divider between the chat and the right panel to resize it. 
 ## Quick start
 
 1. Install a supported Node.js release (22.18+ on the 22.x line, or 23.6 and later). Setup can help you install and sign in to a provider CLI.
-2. On Windows, double-click `Agent Bridge.vbs` and choose the project folder. The page opens in your browser.
+2. On Windows, double-click `Agent Bridge.vbs` to resume the last conversation. On first use, finish setup, then open **Conversations** and choose a project with **Browse…**, a recent folder, or a typed path. Select **New conversation** to start. To open the list on every launch, select **Settings → General → On startup → Show conversations**. Reopening the shortcut brings up the running instance. A project shortcut with `--cwd` asks before switching an open instance to that folder.
 3. Check **Settings > Accounts**, then write your request and send it. To reach a specific agent, choose it under **Send to** or start your message with its `@Name`.
 
 Closing the page does not stop Agent Bridge: the agents keep working in the background, and reopening the page shows what happened. Use **Quit** at the top of the page to close the app and all its agents.

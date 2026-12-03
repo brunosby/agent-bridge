@@ -3,7 +3,7 @@ import { openSetup } from './features/setup.js';
 import { bindProgress } from './features/request-progress.js';
 import './features/add-agent.js';
 import './features/settings.js';
-import './features/conversations.js';
+import { onConversationState, showFolderRequest } from './features/conversations.js';
 import './features/controls.js';
 import './features/workspace-resize.js';
 import { cards, store } from './core/store.js';
@@ -25,14 +25,14 @@ export async function loadCatalog() {
   }
   r.value = store.state?.routingMode || v || 'orchestrator';
   for (const c of Object.values(cards)) c.role.dataset.sig = '';
-  if (store.state) renderState();
+  if (store.state?.conversationId) renderState();
 }
 
 setupRequestNotifications();
 initializeSession()
   .then(loadCatalog)
   .then(() => {
-    connect();
+    connect(onConversationState, showFolderRequest);
     if (store.catalog.setupCompleted === false) openSetup();
   })
   .catch((e) => addSys(e.message, true));

@@ -12,6 +12,7 @@ import { BodyTooLargeError, readJson } from './request-body.ts';
 import { redact } from '../core/secret-detection.ts';
 import { loggingPrefixes } from '../workspace/secret-patterns.ts';
 import { browserSession } from './browser-session.ts';
+import { folderRequest, requestFolder } from './project-folders.ts';
 let lastOpen = 0;
 export const SRC_DIR = path.join(APP_DIR, 'src');
 export const codeHash = () => {
@@ -60,6 +61,15 @@ export const server = http.createServer(async (req, res) => {
     if (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host.replace(/:80$/, '')) return send(res, 403, 'forbidden');
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     pathname = url.pathname;
+    if (pathname === '/open' && (req.method === 'HEAD' || req.method === 'POST')) {
+      let key = '';
+      server.emit('instance-key', (value: string) => {
+        key = value;
+      });
+      if (!key || req.headers['x-bridge-instance'] !== key) return send(res, 403, 'forbidden');
+      res.setHeader('x-bridge-instance', key);
+      if (req.method === 'HEAD') return send(res, 204, '');
+    }
     await firstConversationReady;
     if (req.method === 'POST' && pathname === '/session') {
       let body;
@@ -84,17 +94,13 @@ export const server = http.createServer(async (req, res) => {
       return send(res, 200, JSON.stringify({ token: result.token }), 'application/json');
     }
     if (req.method === 'POST' && pathname === '/open') {
-      let key = '';
-      server.emit('instance-key', (value: string) => {
-        key = value;
-      });
-      if (!key || req.headers['x-bridge-instance'] !== key) return send(res, 403, 'forbidden');
-      res.setHeader('x-bridge-instance', key);
+      const body = await readJson(req);
       const remaining = 3000 - (Date.now() - lastOpen);
       if (remaining > 0) {
         res.setHeader('Retry-After', String(Math.ceil(remaining / 1000)));
         return send(res, 429, 'Opening a tab too frequently');
       }
+      if ('requestedWorkDir' in body) requestFolder(body.requestedWorkDir);
       lastOpen = Date.now();
       browserSession.rotate();
       for (const client of clients) client.end('event: session-revoked\ndata: {}\n\n');
@@ -114,6 +120,7 @@ export const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(snapshotLine());
       replayHistory(res);
+      if (folderRequest) res.write(`event: folder-request\ndata: ${JSON.stringify(folderRequest)}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       publishState();

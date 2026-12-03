@@ -408,6 +408,7 @@ export function handle(ev) {
       if (store.state?.taskPlan && store.state.taskPlan.seq !== ev.taskPlan?.seq)
         sizeBadge(views.get(transcript.bySequence.get(store.state.taskPlan.seq))?.node, store.state, false);
       store.state = ev;
+      if (ev.conversationId === null) break;
       renderWorkflow(ev);
       renderProgress(ev);
       if (ev.taskPlan) sizeBadge(views.get(transcript.bySequence.get(ev.taskPlan.seq))?.node, ev);

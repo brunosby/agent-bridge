@@ -61,14 +61,73 @@
   padding: var(--space-4);
 }
 
-.new-conv {
+.conversation-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-rail);
+  border-radius: var(--radius-lg);
+}
+
+.conversation-history {
+  margin-top: var(--space-5);
+}
+
+.conversation-history .hint {
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.new-conv,
+.project-path {
   display: flex;
   flex-wrap: wrap;
+  align-items: end;
   gap: var(--space-2);
 }
 
-.new-conv input {
-  flex: 1 1 14rem;
+.new-conv .project-field {
+  flex: 2 1 16rem;
+}
+
+.project-field,
+.team-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.new-conv .team-field {
+  flex: 1 1 9rem;
+}
+
+.team-field select {
+  width: 100%;
+}
+
+.project-path {
+  flex-wrap: nowrap;
+}
+
+.project-path input {
+  min-width: 0;
+  flex: 1;
+}
+
+#recentFolderField:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+#recentFolders {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.folder-path {
+  overflow-wrap: anywhere;
 }
 
 /* Items in the lists: conversations, accounts and roles. */
@@ -96,8 +155,11 @@
 
 .conv .title {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-weight: 600;
 }
 
 .conv .meta {
@@ -107,7 +169,18 @@
 }
 
 .conv.current {
-  border-color: var(--color-success);
+  border-inline-start: var(--space-1) solid var(--color-success);
+}
+
+.conv.current .pill {
+  color: var(--color-success);
+  background: var(--color-success-bg);
+}
+
+.conv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .acc-head {

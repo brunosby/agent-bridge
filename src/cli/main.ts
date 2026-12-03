@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { setupLogFile } from '../config/logging.ts';
 import { argv } from '../config/args.ts';
-import { listConversations } from '../core/history.ts';
+import { hasSavedConversation, listConversations } from '../core/history.ts';
 import { APP_DIR, LOGS_DIR, config, port, setting } from '../config/settings.ts';
 import { closeConversation, openConversation, startAgents } from '../server/conversation.ts';
 import { logError, publish, publishState } from '../server/events.ts';
@@ -17,17 +17,23 @@ import { setReviewMcpPort } from '../server/review-mcp.ts';
 import { ROUTING_MODES } from '../core/prompts.ts';
 setupLogFile();
 
-let restoreId: string | null = null;
-if (argv.resume) {
-  const list = listConversations(LOGS_DIR);
-  restoreId = argv.resume === true ? (list[0]?.id ?? null) : String(argv.resume);
-  const exists = restoreId && (list.some((c) => c.id === restoreId) || fs.existsSync(path.join(LOGS_DIR, restoreId, 'transcript.jsonl')));
-  if (!exists) fail(argv.resume === true ? 'no earlier conversation to resume' : `conversation ${argv.resume} not found in ${LOGS_DIR}`);
-}
-
 async function initializeConversation() {
   try {
     const workDir = typeof argv.cwd === 'string' ? argv.cwd : config.workDir || process.cwd();
+    let restoreId: string | undefined;
+    if (argv['conversations-only']) return;
+    if (typeof argv.resume === 'string') {
+      restoreId = argv.resume;
+    } else if (!argv.cwd) {
+      if (setting('startupView') === 'conversations') return;
+      const last = listConversations(LOGS_DIR)[0];
+      if (!last) return;
+      if (last.workDir && !fs.statSync(last.workDir, { throwIfNoEntry: false })?.isDirectory()) {
+        S.startupNotice = 'The project folder of the last conversation no longer exists: ' + last.workDir;
+        return;
+      }
+      restoreId = last.id;
+    }
     const { saved } = await openConversation({ workDir: path.resolve(workDir), restoreId });
     if (saved)
       publish({
@@ -51,39 +57,58 @@ process.on('unhandledRejection', (err) => {
 let listenTries = 0;
 const launchDirectory = path.resolve(typeof argv.cwd === 'string' ? argv.cwd : config.workDir || process.cwd());
 const instanceKey = createHash('sha256')
-  .update(process.platform === 'win32' ? launchDirectory.toLowerCase() : launchDirectory)
+  .update(process.platform === 'win32' ? LOGS_DIR.toLowerCase() : LOGS_DIR)
   .digest('hex');
 const instanceFile = path.join(LOGS_DIR, '.instance-' + instanceKey);
+// Concurrent launches contend for the same first port, even before the discovery file exists.
+let listenPort = port || 49152 + (parseInt(instanceKey.slice(0, 4), 16) % 16000);
+let portCollisions = 0;
 async function reopen(port: number) {
   if (!Number.isInteger(port) || port <= 0 || port > 65535) return false;
+  const url = 'http://127.0.0.1:' + port + '/open';
+  const headers = { 'x-bridge-instance': instanceKey, connection: 'close' };
+  try {
+    // Check the listener before forwarding a project path. A stale discovery file can name a reused port.
+    const probe = await fetch(url, { method: 'HEAD', headers, signal: AbortSignal.timeout(1500), redirect: 'error' });
+    if (probe.status !== 204 || probe.headers.get('x-bridge-instance') !== instanceKey) return false;
+  } catch {
+    return false;
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     let result;
     try {
-      result = await fetch('http://127.0.0.1:' + port + '/open', {
+      result = await fetch(url, {
         method: 'POST',
-        headers: { 'x-bridge-instance': instanceKey, connection: 'close' },
-        signal: AbortSignal.timeout(1500),
+        headers,
+        body: typeof argv.cwd === 'string' ? JSON.stringify({ requestedWorkDir: launchDirectory }) : undefined,
+        signal: AbortSignal.timeout(15000),
         redirect: 'error',
       });
     } catch {
-      return false;
+      return fail('The running Agent Bridge instance did not respond. Try reopening the shortcut.');
     }
     if (result.headers.get('x-bridge-instance') !== instanceKey) return false;
+    if (result.status === 400) return fail('The requested project folder could not be opened.');
     if (result.status !== 429) return result.status === 204;
     const seconds = Number(result.headers.get('retry-after')) || 1;
     await new Promise((r) => setTimeout(r, Math.min(3, Math.max(1, seconds)) * 1000));
   }
   return fail('A browser tab was requested repeatedly. Reopen the shortcut in a few seconds.');
 }
-const reopened =
-  argv.hidden && !port && !restoreId && fs.existsSync(instanceFile) && (await reopen(Number(fs.readFileSync(instanceFile, 'utf8'))));
+if (typeof argv.resume === 'string' && !hasSavedConversation(LOGS_DIR, argv.resume)) fail('Conversation not found: ' + argv.resume);
+const reopened = !argv['session-stdin'] && fs.existsSync(instanceFile) && (await reopen(Number(fs.readFileSync(instanceFile, 'utf8'))));
 server.on('error', async (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE' && argv['wait-port'] && listenTries++ < 40) {
-    setTimeout(() => server.listen(port, '127.0.0.1'), 250);
+    setTimeout(() => server.listen(listenPort, '127.0.0.1'), 250);
     return;
   }
   if (err.code === 'EADDRINUSE' && !argv['session-stdin']) {
-    if (await reopen(port)) return;
+    if (await reopen(listenPort)) return;
+  }
+  if (!port && (err.code === 'EADDRINUSE' || err.code === 'EACCES') && ++portCollisions < 32) {
+    listenPort = 49152 + ((listenPort - 49152 + 257) % 16384);
+    server.listen(listenPort, '127.0.0.1');
+    return;
   }
   fail(err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is Agent Bridge already running?` : err.message);
 });
@@ -92,24 +117,25 @@ server.on('instance-key', (reply: (key: string) => void) => reply(instanceKey));
 server.on('open-browser', () => openBrowser(browserSession.openUrl(listeningPort())));
 if (argv['session-stdin']) await browserSession.inherit(process.stdin);
 if (!reopened)
-  server.listen(port, '127.0.0.1', async () => {
+  server.listen(listenPort, '127.0.0.1', async () => {
     await initializeConversation();
     notifyFirstConversationReady();
-    if (argv.hidden && !restoreId) fs.writeFileSync(instanceFile, String(listeningPort()), { mode: 0o600 });
+    fs.mkdirSync(LOGS_DIR, { recursive: true });
+    fs.writeFileSync(instanceFile, String(listeningPort()), { mode: 0o600 });
     setBridgePort(listeningPort());
     setReviewMcpPort(listeningPort());
     const address = `http://127.0.0.1:${listeningPort()}/`;
     console.log(`Agent Bridge running at ${address}`);
-    console.log(`Working directory: ${S.conv.workDir}`);
-    console.log(`Team: ${S.conv.team.map((a) => `${a.name} (${a.driver}, ${a.role})`).join(', ')}`);
-    console.log(`Transcript: ${path.join(S.conv.runDir, 'transcript.jsonl')}`);
-    console.log('Stop or restart from the buttons at the top of the page (or Ctrl+C here).');
-    if (!restoreId)
-      publish({
-        kind: 'system',
-        text: `Session started in ${S.conv.workDir}. Team: ${S.conv.team.map((a) => `${a.name} (${S.roles[a.role]?.name})`).join(', ')}. Routing: ${ROUTING_MODES[S.conv.routingMode].label}.`,
-      });
-    startAgents();
+    if (S.conv) {
+      console.log(`Working directory: ${S.conv.workDir}`);
+      console.log(`Transcript: ${path.join(S.conv.runDir, 'transcript.jsonl')}`);
+      if (!S.conv.relay.halted)
+        publish({
+          kind: 'system',
+          text: `Session started in ${S.conv.workDir}. Team: ${S.conv.team.map((a) => `${a.name} (${S.roles[a.role]?.name})`).join(', ')}. Routing: ${ROUTING_MODES[S.conv.routingMode].label}.`,
+        });
+      startAgents();
+    }
     publishState();
     if (argv['session-stdin']) return;
     const url = browserSession.openUrl(listeningPort());
@@ -136,15 +162,22 @@ export async function shutdown() {
  */
 export async function restartServer() {
   const keep = [];
-  const skip = new Set(['resume', 'port', 'cwd', 'no-open', 'main', 'exit-with-parent', 'max-lifetime', 'session-stdin']);
+  const skip = new Set([
+    'resume',
+    'port',
+    'cwd',
+    'no-open',
+    'main',
+    'exit-with-parent',
+    'max-lifetime',
+    'session-stdin',
+    'conversations-only',
+  ]);
   for (const [k, v] of Object.entries(argv)) if (!skip.has(k)) keep.push(`--${k}`, ...(v === true ? [] : [String(v)]));
   const childArgs = [
     path.join(APP_DIR, 'bin', 'agent-bridge.mjs'),
     ...keep,
-    '--cwd',
-    launchDirectory,
-    '--resume',
-    S.conv.id,
+    ...(S.conv ? ['--resume', S.conv.id] : ['--conversations-only']),
     '--port',
     String(listeningPort()),
     '--no-open',

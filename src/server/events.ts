@@ -15,7 +15,7 @@ import type { ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { S, clients, relay } from './state.ts';
-import { safeRegex, setting } from '../config/settings.ts';
+import { LOGS_DIR, safeRegex, setting } from '../config/settings.ts';
 import { providerBlocked, statusFor } from './team.ts';
 import { canReceiveWork } from '../core/agent-status.ts';
 import { isRecommended } from '../core/roles.ts';
@@ -116,10 +116,9 @@ export function publish(ev: BridgeEvent, options: { finalState?: boolean; transi
 
 /** errors.log next to the transcript: one line per problem, for finding causes later. */
 export function logError(source: string, text: unknown): void {
-  if (!S.conv) return;
   try {
     fs.appendFileSync(
-      path.join(S.conv.runDir, 'errors.log'),
+      path.join(S.conv?.runDir ?? LOGS_DIR, 'errors.log'),
       `${new Date().toISOString()} [${redact(source, loggingPrefixes())}] ${redact(String(text), loggingPrefixes()).replace(/\s+$/g, '')}\n`,
     );
   } catch {
@@ -243,14 +242,21 @@ export function stateEvent() {
 }
 
 export function publishState() {
-  if (!S.conv) return;
+  if (!S.conv) {
+    publish(emptyState());
+    return;
+  }
   publish(stateEvent());
   watchCoordinator(S.conv);
 }
 
 /** A state snapshot sent before replaying S.history, so names and S.roles are known while it renders. */
+function emptyState() {
+  return { kind: 'state', conversationId: null, team: [], pendingWork: [], signIn: signInState(), startupNotice: S.startupNotice };
+}
 export function snapshotLine() {
-  return S.conv ? `data: ${JSON.stringify({ seq: 0, at: Date.now(), ...redactRecord(stateEvent(), loggingPrefixes()) })}\n\n` : '';
+  const state = S.conv ? stateEvent() : emptyState();
+  return `data: ${JSON.stringify({ seq: 0, at: Date.now(), ...redactRecord(state, loggingPrefixes()) })}\n\n`;
 }
 
 export function resetClients() {

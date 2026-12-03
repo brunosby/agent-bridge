@@ -2,6 +2,8 @@ import { h } from '../core/dom.js';
 import { hopBudget } from '../core/hop-budget.js';
 
 const names = {
+  last: 'Open the last conversation',
+  conversations: 'Show conversations',
   sidebar: 'Right sidebar',
   top: 'Above the chat',
   ask: 'Ask me',

@@ -11,6 +11,7 @@ export interface AppState {
   /** Events replayed to a page that connects (the open conversation's history). */
   history: BridgeEvent[];
   seq: number;
+  startupNotice?: string;
   roles: RoleCatalog;
 }
 

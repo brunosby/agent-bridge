@@ -34,9 +34,9 @@ function freePort() {
 }
 
 /**
- * @param {{ team: object[], rules: object[], settings?: Record<string, unknown>, resume?: string|boolean, dir?: string, logFile?: boolean, preload?: URL }} opts
+ * @param {{ team: object[], rules: object[], settings?: Record<string, unknown>, resume?: string|boolean, defaultStartup?: boolean, dir?: string, logFile?: boolean, preload?: URL }} opts
  */
-export async function startBridge({ team, rules, settings = {}, resume, dir, logFile = false, preload }) {
+export async function startBridge({ team, rules, settings = {}, resume, defaultStartup = false, dir, logFile = false, preload }) {
   const root = dir || fs.mkdtempSync(path.join(os.tmpdir(), 'agent-bridge-test-'));
   const work = path.join(root, 'work');
   const logs = path.join(root, 'logs');
@@ -69,7 +69,7 @@ export async function startBridge({ team, rules, settings = {}, resume, dir, log
   ];
   if (logFile) args.push('--log-file', path.join(root, 'server.log'));
   if (resume) args.push('--resume', ...(resume === true ? [] : [String(resume)]));
-  else args.push('--cwd', work);
+  else if (!defaultStartup) args.push('--cwd', work);
   if (preload) args.unshift('--import', preload.href);
   const child = preload
     ? spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'pipe', 'ipc'], windowsHide: true })

@@ -117,7 +117,10 @@ export function agentsToRestart(owner: Pick<Conversation, 'team' | 'agents'>, dr
 /** When the sign-in is confirmed, clear the provider block and restart its agents that could not work. */
 export function finishLogin(driver: string, status: AccountStatus | undefined, blocked: boolean) {
   const owner = S.conv;
-  if (!owner) return;
+  if (!owner) {
+    publishState();
+    return;
+  }
   if (signedIn(status)) {
     delete providerRuntime[driver];
     const restart = agentsToRestart(owner, driver, blocked);

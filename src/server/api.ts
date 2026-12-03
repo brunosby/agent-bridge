@@ -3,6 +3,7 @@ import { compactAfterResult, startCompaction, stopCompaction, recoverCompaction 
 import { savedTeams, manageTeam, applyTeam } from './saved-teams.ts';
 import { discardQuestionDelegations } from './question-delegations.ts';
 import { clearRoleDecisions } from './routing.ts';
+import { chooseFolder, projectFolder, recentFolders, takeFolderRequest } from './project-folders.ts';
 import { setup } from './setup.ts';
 import { withRequest, decisionOrigin, register } from './request-progress.ts';
 import { discardMilestones } from './milestones.ts';
@@ -69,11 +70,31 @@ function optionalBoolean(value: unknown, field: string) {
   if (value !== undefined && typeof value !== 'boolean') throw new Error('invalid ' + field);
 }
 
+const withoutConversation = new Set([
+  'new',
+  'restore',
+  'conversations',
+  'remove',
+  'catalog',
+  'settings',
+  'skills',
+  'roleProfile',
+  'setup',
+  'teams',
+  'accounts',
+  'login',
+  'chooseFolder',
+  'dismissFolder',
+  'quit',
+  'restart',
+]);
+
 const agentMutations = new Set(['model', 'effort', 'role', 'bypass', 'rename', 'removeAgent', 'retry', 'interrupt']);
 
 /** Handle one API call from the page. Returns the JSON answer; throws to send an error. */
 export async function api(action: string, body: Record<string, any>): Promise<unknown> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('expected a JSON object');
+  if (!S.conv && !withoutConversation.has(action)) throw new Error('Open or start a conversation first.');
   if (agentMutations.has(action) && (action !== 'interrupt' || body.agent !== undefined)) {
     const id = textField(body.agent, 'agent ID')!;
     const owner = S.conv;
@@ -173,6 +194,7 @@ async function dispatch(action: string, body: Record<string, any>): Promise<unkn
       return setup(body);
     case 'catalog':
       return {
+        canBrowseFolders: process.platform === 'win32',
         setupCompleted: config.setupCompleted === true,
         roles: Object.values(S.roles).map(({ instructions: _instructions, ...r }) => r),
         drivers: Object.entries(DRIVERS).map(([id, d]) => ({
@@ -279,7 +301,7 @@ async function dispatch(action: string, body: Record<string, any>): Promise<unkn
       }
       if (typeof body.role !== 'string' || !Object.hasOwn(S.roles, body.role)) throw new Error('unknown role');
       const owner = S.conv;
-      const members = owner.team.filter((spec) => spec.role === body.role);
+      const members = owner?.team.filter((spec) => spec.role === body.role) ?? [];
       if (
         members.some(
           (spec) =>
@@ -585,8 +607,15 @@ async function dispatch(action: string, body: Record<string, any>): Promise<unkn
       if (S.conv !== owner) throw new Error('conversation changed during search');
       return result;
     }
-    case 'conversations':
-      return { current: S.conv?.id || null, conversations: listConversations(LOGS_DIR) };
+    case 'chooseFolder':
+      return chooseFolder();
+    case 'dismissFolder':
+      takeFolderRequest(body.requestId);
+      return { ok: true };
+    case 'conversations': {
+      const conversations = listConversations(LOGS_DIR);
+      return { current: S.conv?.id || null, conversations, recentFolders: recentFolders(conversations) };
+    }
     case 'restore':
       await restoreConversation(textField(body.id, 'conversation ID') || '');
       return { ok: true };
@@ -605,7 +634,15 @@ async function dispatch(action: string, body: Record<string, any>): Promise<unkn
       setTimeout(() => shutdown(), 100);
       return { ok: true };
     case 'new':
+      if (body.folderRequestId !== undefined) {
+        if ((S.conv?.id ?? null) !== body.conversationId) throw new Error('The current conversation changed.');
+        const folder = takeFolderRequest(body.folderRequestId);
+        if (folder !== body.workDir || projectFolder(folder) !== folder) throw new Error('The requested folder changed. Choose it again.');
+        await newConversation(folder);
+        return { ok: true };
+      }
       if (body.workDir !== undefined && typeof body.workDir !== 'string') throw new Error('invalid workspace');
+      if (!S.conv && !body.workDir?.trim()) throw new Error('Choose a project folder.');
       await newConversation(body.workDir, body.teamName);
       return { ok: true };
     default:

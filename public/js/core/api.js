@@ -17,8 +17,9 @@ export async function api(action, body = {}) {
   return data;
 }
 
-export function connect() {
+export function connect(onState, onFolderRequest) {
   const es = new EventSource(`/events?token=${encodeURIComponent(sessionStorage.getItem(storageKey))}`);
+  es.addEventListener('folder-request', (event) => onFolderRequest?.(JSON.parse(event.data)));
   es.addEventListener('session-revoked', () => {
     es.close();
     sessionStorage.removeItem(storageKey);
@@ -40,6 +41,7 @@ export function connect() {
       store.lastSeq = ev.seq;
     }
     handle(ev);
+    if (ev.kind === 'state') onState?.(ev);
     observeRequestNotifications(ev);
   };
   es.onerror = () => addSys('Connection to the bridge lost. Retrying...', true);

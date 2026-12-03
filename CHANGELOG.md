@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 ### Added
 
+- Startup resumes the latest conversation or shows the conversation list. Choose a new project with the Windows folder picker, a recent folder, or a typed path. Project shortcuts ask for confirmation before opening a folder in the running instance.
 - Idle agents can switch between the project folder and their own Git worktree from agent details. Each activation creates a fresh branch. Returning keeps the files and asks for confirmation when changes are uncommitted. Saved teams remember the choice.
 - The orchestrator automatically compacts its context after a finished result when idle. You can turn this off in **Settings > Conversation flow** or use **Compact context** in a supported agent’s details. Messages and hand-offs stay in order while compaction runs.
 - Agent cards show the latest context estimate. After compaction, the chat reports how many input tokens the next model call used, when the provider supplies that measurement.
