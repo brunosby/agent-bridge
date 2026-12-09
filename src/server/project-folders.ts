@@ -56,6 +56,11 @@ async function windowsFolderPicker() {
       $owner.ShowInTaskbar = $false
       $owner.Opacity = 0
       $owner.Show()
+      # The server runs hidden, so Windows ignores the first window state and keeps this process in the
+      # background: the initial TopMost does not stick and the dialog opens behind the browser.
+      # Setting TopMost again on the shown owner makes the owned dialog appear above other windows.
+      $owner.TopMost = $false
+      $owner.TopMost = $true
       $owner.Activate()
       $picker.Description = 'Choose the project folder'
       if ($picker.ShowDialog($owner) -eq 'OK') { [Console]::Write($picker.SelectedPath) }

@@ -78,6 +78,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 ### Fixed
 
+- **Browse…** opens the Windows folder picker above the browser. It used to open behind other windows when Agent Bridge started from the shortcut, so the button seemed to do nothing.
 - Final confirmations leave the progress panel when you approve the result or request changes. On mobile, opening a confirmation that already closed keeps the panel visible so you can read the notice.
 - Progress avatars use the same initials as team cards. Renaming an agent updates its displayed name, and earlier tasks keep the last recorded name for removed agents.
 - Conversation logs save a team checkpoint when restoration data changes and on close or restart. Live activity updates reach connected tabs without adding snapshots to the transcript.
