@@ -78,6 +78,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 ### Fixed
 
+- Codex agents on **Default** show on the card the model their turns use. The card used to show the model from the Codex configuration until the first turn, which could differ from the one in the agent’s details.
 - **Browse…** opens the Windows folder picker above the browser. It used to open behind other windows when Agent Bridge started from the shortcut, so the button seemed to do nothing.
 - Final confirmations leave the progress panel when you approve the result or request changes. On mobile, opening a confirmation that already closed keeps the panel visible so you can read the notice.
 - Progress avatars use the same initials as team cards. Renaming an agent updates its displayed name, and earlier tasks keep the last recorded name for removed agents.

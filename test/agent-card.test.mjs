@@ -237,3 +237,41 @@ test('agent card shows the role and a short model name, with the full id and eff
     await window.happyDOM.close();
   }
 });
+
+test('a Codex agent on Default reports the model its turns send, not the one in the Codex config', async () => {
+  const { CodexAgent } = await import('../src/providers/codex.ts');
+  const { modelInfo } = await import('../public/js/core/agent-view.js');
+  const agent = new CodexAgent({ id: 'a1', cwd: process.cwd(), config: {} });
+  const sent = [];
+  agent.start = async () => {};
+  agent.request = async (method, params) => {
+    if (method === 'thread/start') return { model: 'config-model', thread: { id: 'thread-1', name: 'Saved' } };
+    if (method === 'model/list')
+      return {
+        data: [
+          { model: 'catalog-default', displayName: 'Catalog Default', isDefault: true },
+          { model: 'chosen-model', displayName: 'Chosen' },
+        ],
+      };
+    if (method === 'turn/start') {
+      sent.push(params.model);
+      return { turn: { id: 'turn-' + sent.length } };
+    }
+    return {};
+  };
+  agent.notify = () => {};
+  const loaded = new Promise((resolve) => agent.on('event', (event) => event.kind === 'models' && resolve()));
+  await agent.handshake();
+  await loaded;
+  const card = () => modelInfo({ model: agent.model || 'default', resolvedModel: agent.resolvedModel, models: agent.models });
+  assert.deepEqual(card(), { short: 'Catalog Default', full: 'catalog-default' });
+  await agent.setModel('chosen-model');
+  assert.equal(agent.resolvedModel, 'chosen-model');
+  await agent.setModel('default');
+  assert.equal(card().full, 'catalog-default');
+  agent.threadId = 'thread-1';
+  agent.available = true;
+  agent.proc ??= {};
+  await agent.send('hello');
+  assert.deepEqual(sent, ['catalog-default']);
+});

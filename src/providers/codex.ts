@@ -283,7 +283,14 @@ export class CodexAgent extends EventEmitter implements Agent {
           .filter(Boolean),
         defaultEffort: m.defaultReasoningEffort || null,
       }));
+    // thread/start reports the model in the user's Codex config, which may differ from the one each turn sends.
+    if (this.turnModel) this.resolvedModel = this.turnModel;
     this.emitEvent('models', {});
+  }
+
+  /** Sent explicitly with every turn (the catalog default when none is chosen), so switching back to default is unambiguous. */
+  private get turnModel(): string | undefined {
+    return this.config.model || this.models?.find((m) => m.isDefault)?.value;
   }
 
   get model() {
@@ -294,6 +301,7 @@ export class CodexAgent extends EventEmitter implements Agent {
   async setModel(model: string): Promise<void> {
     const value = model && model !== 'default' ? model : null;
     this.config.model = value;
+    if (this.turnModel) this.resolvedModel = this.turnModel;
     this.emitEvent('info', {
       text: `Model set to ${value || 'default'}${this.activeTurnId ? ' (applies from the next turn)' : ''}.`,
     });
@@ -330,8 +338,7 @@ export class CodexAgent extends EventEmitter implements Agent {
         cwd: this.cwd,
         input: [{ type: 'text', text, text_elements: [] }],
       };
-      // Always send the model explicitly (the account default when none is chosen), so switching back to default is unambiguous.
-      const model = this.config.model || this.models?.find((m) => m.isDefault)?.value;
+      const model = this.turnModel;
       if (model) params.model = model;
       if (this.config.effort) params.effort = this.config.effort;
       if (this.sandboxOverride) {
