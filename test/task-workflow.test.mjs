@@ -435,3 +435,20 @@ test('coordinator removal requires an explicit successor and sends the handoff',
     ['a3'],
   );
 });
+
+test('the Architect receives the delegation that waits for the specification', async (t) => {
+  const bridge = await startBridge({
+    team,
+    rules: [
+      { agent: 'Lead', match: 'continue', reply: mark('SIZE: large', 'persistence') + '\n@Dev Protect the ledger triggers.' },
+      {
+        agent: 'Design',
+        match: 'continue[\\s\\S]*Work waiting for this specification[\\s\\S]*Protect the ledger triggers',
+        reply: 'context received',
+      },
+    ],
+  });
+  t.after(() => bridge.stop());
+  await bridge.api('send', { text: 'continue' });
+  await bridge.waitFor((e) => e.kind === 'turnEnd' && e.agent === 'a3' && e.text === 'context received');
+});

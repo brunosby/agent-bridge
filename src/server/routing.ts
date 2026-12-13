@@ -177,6 +177,7 @@ function dispatchRelay(owner: Conversation, item: HeldRelay, resumed = false, de
       coders.map((id) => '@' + id).join(', ') +
       ' did not receive this delegation. Delegate their work again after approval.'
     : '';
+  const waitingWork = coders.length && item.from === lead ? item.parts.map((part) => part.text).join('\n\n') : undefined;
   if (!decision && note && plan && lead) {
     publish({ kind: 'system', text: note });
     if (!plan.routingNotices?.includes(note)) {
@@ -184,7 +185,7 @@ function dispatchRelay(owner: Conversation, item: HeldRelay, resumed = false, de
       (plan.pendingRoutingNotices ??= []).push(note);
       recordWorkflow(owner, plan);
     }
-    if (!targets.length && !requestSpec(owner, lead, plan) && plan.pendingRoutingNotices?.length) {
+    if (!targets.length && !requestSpec(owner, lead, plan, undefined, waitingWork) && plan.pendingRoutingNotices?.length) {
       deliver(lead, 'No agent received the delegation. Adjust the next step.', { from: 'user', sourceSeq: plan.seq });
     }
   }
@@ -224,7 +225,7 @@ function dispatchRelay(owner: Conversation, item: HeldRelay, resumed = false, de
         : undefined,
     });
   }
-  if (targets.length && coders.length && lead && !architect) requestSpec(owner, lead, plan);
+  if (targets.length && coders.length && lead && !architect) requestSpec(owner, lead, plan, undefined, waitingWork);
   return true;
 }
 

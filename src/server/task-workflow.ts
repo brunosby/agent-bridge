@@ -30,7 +30,8 @@ export function closeDecision(owner: Conversation, action: string, advance = fal
   recordWorkflow(owner, plan);
 }
 
-export function requestSpec(owner: Conversation, lead: string, plan = owner.plan, preferredArchitect?: string) {
+/** `work` is the delegation that waits for this specification. The user's own message may only say "continue". */
+export function requestSpec(owner: Conversation, lead: string, plan = owner.plan, preferredArchitect?: string, work?: string) {
   if (!plan || plan.finished || plan.approved || plan.pending?.kind === 'spec' || plan.queuedDecisions?.some((d) => d.kind === 'spec'))
     return;
   if (owner.heldRelays.some((item) => item.kind === 'spec' && item.requestSeq === plan.seq)) return;
@@ -61,7 +62,12 @@ export function requestSpec(owner: Conversation, lead: string, plan = owner.plan
       parts: [
         {
           from: lead,
-          text: register(owner).get(plan.seq)?.original ?? owner.lastUserText ?? 'Draft the specification for the current task.',
+          text: [
+            register(owner).get(plan.seq)?.original ?? owner.lastUserText ?? 'Draft the specification for the current task.',
+            work && '[Work waiting for this specification]\n' + work,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
         },
       ],
     });
