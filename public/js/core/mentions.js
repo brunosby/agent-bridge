@@ -37,17 +37,36 @@ export function mentionTokens(text) {
 }
 
 const LINE_START = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:#{1,6}[ \t]+)?[*_]{0,3}$/;
-const BETWEEN = /^[*_]{0,3}[ \t]*(?:[,&+]|and\b|e\b)?[ \t]*[*_]{0,3}$/;
+const BETWEEN = /^[*_]{0,3}[ \t]*(?:,|[&+]|and\b|e\b)?[ \t]*[*_]{0,3}$/;
+const JOINED = /[&+]|and|e/;
+// "@a5 asked for changes" tells what an agent did. None of these words can open an instruction.
+const REPORT =
+  /^[*_]{0,3}[ \t]+(?:already|also|has|já|também)?[ \t]*(?:reported|asked|requested|delivered|confirmed|found|finished|approved|completed|rejected|replied|said|relatou|informou|pediu|solicitou|entregou|confirmou|encontrou|terminou|concluiu|aprovou|reprovou|respondeu|corrigiu|disse)(?![\p{L}\p{N}_])/iu;
 
-/** Mentions that open a line, alone or as a group ("@a2, @a3 ..."). A list marker, heading or bold may come first. */
+/**
+ * Mentions that open a line and address the agent, alone or as a group ("@a2, @a3 ..."). A list marker, heading or
+ * bold may come first. In "@a2 @a5 asked for changes" the message is only for @a2.
+ */
 export function lineMentionTokens(text) {
+  const tokens = mentionTokens(text);
   const opening = [];
-  let previous;
-  for (const token of mentionTokens(text)) {
-    const before = text.slice(text.lastIndexOf('\n', token.start - 1) + 1, token.start);
-    if (!LINE_START.test(before) && !(previous && BETWEEN.test(text.slice(previous.end, token.start)))) continue;
-    opening.push(token);
-    previous = token;
+  for (let i = 0; i < tokens.length; i++) {
+    const first = tokens[i];
+    if (!LINE_START.test(text.slice(text.lastIndexOf('\n', first.start - 1) + 1, first.start))) continue;
+    const group = [first];
+    let gap = '';
+    for (let next = tokens[i + 1]; next; next = tokens[i + group.length]) {
+      const between = text.slice(group.at(-1).end, next.start);
+      if (!BETWEEN.test(between)) break;
+      group.push(next);
+      gap = between;
+    }
+    i += group.length - 1;
+    if (REPORT.test(text.slice(group.at(-1).end))) {
+      if (JOINED.test(gap)) continue;
+      group.pop();
+    }
+    opening.push(...group);
   }
   return opening;
 }

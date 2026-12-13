@@ -29,9 +29,13 @@ test('the mention parser preserves code, e-mail, and package scopes', () => {
 test('only mentions that open a line delegate work', () => {
   const members = ['a2', 'a3', 'a4'].map((id) => ({ id, name: id }));
   const delegates = (text) => mentionedAgents(text, members, true);
-  for (const text of ['@a2, @a3 and @a4 build', '**@a2** build\n1. @a3: test\n### @a4', '@a2 @a3 check\n  - @a4 review'])
+  for (const text of ['@a2, @a3 and @a4 build', '**@a2** build\n1. @a3: test\n### @a4', '@a2 @a3: check\n  - @a4 review'])
     assert.deepEqual(delegates(text), ['a2', 'a3', 'a4'], text);
   assert.deepEqual(delegates('The review by @a3 is done.\n\n@a2 Fix what @a4 found'), ['a2']);
+  assert.deepEqual(delegates('@a2 @a3 asked for changes in round 1.'), ['a2']);
+  assert.deepEqual(delegates('@a2, @a3 pediu mudanças.\n\n@a4 reported 3 failures'), ['a2']);
+  assert.deepEqual(delegates('@a2 Requested changes: fix the report. @a3 found them'), []);
+  assert.deepEqual(delegates('@a2 Report what @a3 found\n@a3 Find the cause'), ['a2', 'a3']);
   assert.deepEqual(delegates('Waiting for @a2.\n> @a3 said so\n```\n@a4\n```'), []);
 });
 
@@ -176,4 +180,30 @@ test('Codex updates the existing thread title without changing the thread or pro
       body: { threadId: 'same-thread', name: 'Agent Bridge \u00b7 ' + path.basename(process.cwd()) + ' \u00b7 Quality' },
     },
   ]);
+});
+
+test('a worker told to ask a colleague learns it cannot, and the orchestrator gets its question', async () => {
+  const bridge = await startBridge({
+    team: [...team, { driver: 'fake', role: 'coder', name: 'Dev' }],
+    rules: [
+      { agent: 'Lead', match: 'start work', reply: '@Dev Ask @Revisor for its findings, then fix them.' },
+      {
+        agent: 'Dev',
+        match: 'You cannot message @a2\\.[\\s\\S]*ask @a1 in your final reply',
+        reply: '@Revisor Which findings?\n[[SUMMARY]]\nWaiting.\n[[/SUMMARY]]',
+      },
+      { agent: 'Dev', reply: 'Not warned' },
+      { agent: 'Lead', match: 'Which findings\\?[\\s\\S]*@a2 did not receive this message', reply: 'question received\n[[DONE]]' },
+      { agent: 'Lead', match: 'simple work', reply: '@Dev Build it.' },
+    ],
+  });
+  try {
+    await bridge.api('send', { text: 'start work' });
+    await bridge.waitFor((event) => event.kind === 'turnEnd' && event.agent === 'a1' && event.text.startsWith('question received'));
+    assert.ok(!bridge.events.some((event) => event.kind === 'taskQueued' && event.agent === 'a2'));
+    await bridge.api('send', { text: 'simple work' });
+    await bridge.waitFor((event) => event.kind === 'turnEnd' && event.agent === 'a3' && event.text === 'Not warned');
+  } finally {
+    await bridge.stop();
+  }
 });

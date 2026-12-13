@@ -6,7 +6,7 @@ import type { Role, RoutingMode } from './types.ts';
 export const ROUTING_MODES: Record<RoutingMode, { label: string; rule: string }> = {
   orchestrator: {
     label: 'Orchestrator + mentions',
-    rule: 'The orchestrator delegates with the @id shown in [Team]. Every other agent replies to the orchestrator only. When the orchestrator writes no @mention, its message goes to the user.',
+    rule: 'The orchestrator delegates with the @id shown in [Team]. Every other agent replies to the orchestrator only, and agents cannot message each other. When the orchestrator writes no @mention, its message goes to the user.',
   },
   mentions: {
     label: 'Free mentions',
@@ -95,9 +95,11 @@ export function rosterText(team: RosterMember[], selfId: string, routingMode: st
   const note = noEditor
     ? '\nNo agent in this team can edit production code. Do not try to work around it: plan and review only, and tell the user to add a Coder (or another role that edits files) when the task needs code changes.'
     : '';
+  const reach =
+    mode === ROUTING_MODES.orchestrator ? ' Agents cannot message each other; the orchestrator passes on what one needs from another.' : '';
   const blocked = unavailable.map(
     (a) => '@' + a.id + ' (' + a.name + (a.provider ? ', ' + a.provider : '') + ': ' + (a.status?.reason || a.status?.availability) + ')',
   );
   const warning = blocked.length ? '\nUnavailable: ' + blocked.join(', ') + '. Do not delegate to these agents.' : '';
-  return '[Team]\n' + lines.join('\n') + warning + '\nRouting: ' + mode.label + '.' + note;
+  return '[Team]\n' + lines.join('\n') + warning + '\nRouting: ' + mode.label + '.' + reach + note;
 }

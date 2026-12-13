@@ -203,13 +203,21 @@ function dispatchRelay(owner: Conversation, item: HeldRelay, resumed = false, de
       .map((part) => '[Message from @' + part.from + ']\n' + (summarize ? (part.shortText ?? part.text) : part.text))
       .join('\n\n');
     const intro = item.parts.length > 1 ? '[Results from ' + item.parts.length + ' agents]\n\n' : '';
+    const cited = owner.routingMode === 'orchestrator' && item.from === lead ? mentions(body, lead).filter((id) => id !== to) : [];
+    const reach = cited.length
+      ? '\n\n[Agent Bridge] You cannot message ' +
+        cited.map((id) => '@' + id).join(', ') +
+        '. If you need something from another agent, continue with what does not depend on it and ask @' +
+        lead +
+        ' in your final reply.'
+      : '';
     const draft = needsDraft && to === architect ? '\nPrepare the specification and decisions as [[SPEC]] for user approval.' : '';
     const target = decision?.targets.find((t) => t.agent === to);
     if (decision && target && plan) {
       target.taskId = taskId;
       setTarget(owner, plan, decision, target, 'preparing');
     }
-    deliver(to, intro + body + draft, {
+    deliver(to, intro + body + reach + draft, {
       beforeSend: decision && target && plan ? () => setTarget(owner, plan, decision, target, 'submitted') : undefined,
       requestSeq: item.requestSeq,
       from: item.from,
@@ -373,13 +381,20 @@ export function onTurnEnd(fromId: string, ev: TurnEnded & { seq?: number; source
   const raw = (ev.text || '').trim();
   const reviewer = S.conv.team.some((member) => member.id === fromId && member.role === 'reviewer');
   const reviewNote = reviewer ? reviewRoundNote(raw) : '';
-  const text = reviewNote ? raw + '\n\n' + reviewNote : raw;
   const { body, summary } = parseSummary(raw);
+  const unheard =
+    S.conv.routingMode === 'orchestrator' && fromId !== orchestratorId()
+      ? mentions(body, fromId, true).filter((id) => id !== orchestratorId())
+      : [];
+  const unheardNote = unheard.length
+    ? '[Agent Bridge: ' + unheard.map((id) => '@' + id).join(', ') + ' did not receive this message. Pass on what they need.]'
+    : '';
+  const text = [raw, reviewNote, unheardNote].filter(Boolean).join('\n\n');
   const verdict = reviewer && /^\W*(?:APPROVED|CHANGES REQUESTED)\b/i.test(raw) ? raw.split('\n', 1)[0].trim() : '';
   // The orchestrator passes requested changes on to the coder, so it needs the findings, not only their summary.
   const changesRequested = reviewer && /^\W*CHANGES REQUESTED\b/i.test(raw);
   const shortText =
-    summary && !changesRequested
+    summary && !changesRequested && !unheard.length
       ? [verdict, reviewNote, summary, 'Full reply in the chat. Ask @' + fromId + ' for details.'].filter(Boolean).join('\n\n')
       : undefined;
   const orch = orchestratorId();
