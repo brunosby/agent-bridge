@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnJsonl, type JsonlProcess } from './process.ts';
 import type { Agent, AgentInput, AgentOptions, DriverConfig, ModelInfo, ReconfigureOptions } from '../core/types.ts';
 import { clip } from './claude.ts';
+import { readOnlySandboxConfig } from './codex-sandbox.ts';
 
 class CodexResponseError extends Error {
   code?: number;
@@ -52,6 +53,10 @@ export class CodexAgent extends EventEmitter implements Agent {
   resolvedModel: string | null = null;
   proc: JsonlProcess | null = null;
   stopping = false;
+  /** Windows enforces the read-only role for this thread, so its commands do not ask. */
+  private sandboxed = false;
+  private reload = false;
+  private reloading = false;
   private approvalGeneration = randomUUID();
   private threadNamePending = false;
   private threadNameUpdate = Promise.resolve();
@@ -110,7 +115,7 @@ export class CodexAgent extends EventEmitter implements Agent {
   private compactSignal?: AbortSignal;
 
   get busy() {
-    return Boolean(this.compactTurn || this.activeBatch || this.activeTurnId || this.steering) || this.queue.length > 0;
+    return Boolean(this.compactTurn || this.activeBatch || this.activeTurnId || this.steering || this.reloading) || this.queue.length > 0;
   }
 
   emitEvent<const K extends string>(kind: K, ...[data]: ProviderEventArgs<NoInfer<K>>): void {
@@ -173,7 +178,7 @@ export class CodexAgent extends EventEmitter implements Agent {
         this.steering = null;
         this.blockedSteerTurn = null;
         if (taskIds.length) this.emitEvent('tasksCancelled', { taskIds });
-        this.cancelQueued();
+        if (!this.reloading) this.cancelQueued();
         for (const key of this.approvals.keys()) this.emitEvent('approvalClosed', { requestId: key, decision: 'cancelled' });
         this.approvals.clear();
         for (const w of this.waiting.values()) w.reject(new Error('codex app-server exited'));
@@ -205,18 +210,42 @@ export class CodexAgent extends EventEmitter implements Agent {
     });
     this.notify('initialized');
     const c = this.config;
+    const sandbox = this.readOnly ? readOnlySandboxConfig() : undefined;
+    /** Older Codex versions may refuse the profile. They keep the plain read-only mode, which asks before each command. */
+    const open = async (method: string, params: Record<string, unknown>, plain: Record<string, unknown> = {}) => {
+      if (sandbox) {
+        try {
+          const result = await this.request(method, { ...params, config: { ...reviewConfig, ...sandbox } });
+          this.sandboxed = result.sandbox?.type === 'readOnly';
+          if (!this.sandboxed) this.sandboxOverride = true;
+          return result;
+        } catch (err) {
+          if (!(err instanceof CodexResponseError) || missingThread(err)) throw err;
+          this.emitEvent('info', { text: `Codex refused the read-only sandbox (${errorText(err)}); commands will ask for approval.` });
+          this.sandboxOverride = true;
+        }
+      }
+      this.sandboxed = false;
+      try {
+        return await this.request(method, { ...params, ...plain, config: reviewConfig });
+      } catch (err) {
+        // The thread remembers the sandbox profile by name, and only a read-only role defines it.
+        if (!(err instanceof CodexResponseError) || !/permission profile/i.test(err.message)) throw err;
+        this.sandboxOverride = true;
+        return this.request(method, {
+          ...params,
+          config: { ...reviewConfig, default_permissions: this.readOnly ? ':read-only' : ':workspace' },
+        });
+      }
+    };
     let res;
     if (this.threadId || c.resumeThreadId) {
       // Threads are archived when a conversation closes (see shutdown); bring it back before resuming.
       await this.request('thread/unarchive', { threadId: this.threadId || c.resumeThreadId }).catch(() => {});
       try {
-        res = await this.request('thread/resume', { threadId: this.threadId || c.resumeThreadId, cwd: this.cwd, config: reviewConfig });
+        res = await open('thread/resume', { threadId: this.threadId || c.resumeThreadId, cwd: this.cwd });
       } catch (err) {
-        if (
-          !(err instanceof CodexResponseError) ||
-          !/(?:thread|rollout)[^\n]*(?:not found|does not exist)|no rollout found/i.test(err.message)
-        )
-          throw err;
+        if (!missingThread(err)) throw err;
         this.emitEvent('info', { text: `Could not resume the earlier Codex thread (${errorText(err)}); starting a new one.` });
         this.threadId = null;
         c.resumeThreadId = null;
@@ -226,13 +255,11 @@ export class CodexAgent extends EventEmitter implements Agent {
       const params: Record<string, unknown> = {
         cwd: this.cwd,
         approvalPolicy: c.approvalPolicy || 'on-request',
-        sandbox: this.readOnly ? 'read-only' : c.sandbox || 'workspace-write',
         serviceName: 'agent_bridge',
         developerInstructions: this.instructions,
-        config: reviewConfig,
       };
       if (c.model) params.model = c.model;
-      res = await this.request('thread/start', params);
+      res = await open('thread/start', params, { sandbox: this.readOnly ? 'read-only' : c.sandbox || 'workspace-write' });
     }
     this.threadId = res.thread.id;
     if (reviewUrl) await this.request('mcpServerStatus/list', { threadId: this.threadId }).catch(() => {});
@@ -322,7 +349,8 @@ export class CodexAgent extends EventEmitter implements Agent {
 
   /** Send to a known active turn or start one when the thread is idle. */
   async flush(): Promise<void> {
-    if (this.steering || !this.queue.length || !this.threadId || !this.available) return;
+    if (this.reloading || this.steering || !this.queue.length || !this.threadId || !this.available) return;
+    if (this.reload && !this.activeTurnId && !this.activeBatch && !this.compactTurn) return this.reloadThread();
     if (this.activeTurnId) {
       if (this.blockedSteerTurn !== this.activeTurnId) await this.steer(this.threadId, this.activeTurnId);
       return;
@@ -341,7 +369,7 @@ export class CodexAgent extends EventEmitter implements Agent {
       const model = this.turnModel;
       if (model) params.model = model;
       if (this.config.effort) params.effort = this.config.effort;
-      if (this.sandboxOverride) {
+      if (this.sandboxOverride && !this.sandboxed) {
         params.sandboxPolicy = this.readOnly
           ? { type: 'readOnly', networkAccess: false }
           : { type: 'workspaceWrite', writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false };
@@ -427,8 +455,26 @@ export class CodexAgent extends EventEmitter implements Agent {
 
   /** Role changed: switch between read-only and workspace-write from the next turn. */
   async reconfigure({ readOnly }: ReconfigureOptions): Promise<void> {
-    if (Boolean(readOnly) !== this.readOnly) this.sandboxOverride = true;
+    if (Boolean(readOnly) === this.readOnly) return;
+    this.sandboxOverride = true;
     this.readOnly = Boolean(readOnly);
+    // The Windows sandbox belongs to the loaded thread, so entering or leaving it needs the thread loaded again.
+    this.reload = Boolean(this.proc) && (this.sandboxed || Boolean(this.readOnly && readOnlySandboxConfig()));
+    if (this.reload && !this.busy) await this.reloadThread();
+  }
+
+  /** Restart on the same thread, keeping the messages that are waiting. */
+  private async reloadThread(): Promise<void> {
+    this.reload = false;
+    this.reloading = true;
+    try {
+      await this.restart();
+    } finally {
+      this.reloading = false;
+      if (!this.available) this.cancelQueued();
+      this.emitEvent('status', { busy: this.busy });
+    }
+    if (this.queue.length) void this.flush();
   }
 
   async restart(requireExit = false) {
@@ -523,6 +569,7 @@ export class CodexAgent extends EventEmitter implements Agent {
         title: isCommand ? 'Codex wants to run a command' : 'Codex wants to change files',
         matchText: isCommand ? String(p.command || '') : '',
         commandApproval: isCommand,
+        fileChange: !isCommand,
         commandProvided: isCommand && typeof p.command === 'string' && Boolean(p.command.trim()),
         shellCommand: isCommand ? wrappedShellCommand(p.command) : null,
         cwd: p.cwd || undefined,
@@ -638,7 +685,8 @@ export class CodexAgent extends EventEmitter implements Agent {
               : undefined,
         });
         this.emitEvent('status', { busy: this.busy });
-        if (this.queue.length) this.flush();
+        if (this.reload) void this.reloadThread();
+        else if (this.queue.length) this.flush();
         break;
       }
 
@@ -697,6 +745,10 @@ export class CodexAgent extends EventEmitter implements Agent {
         break;
     }
   }
+}
+
+function missingThread(err: unknown): boolean {
+  return err instanceof CodexResponseError && /(?:thread|rollout)[^\n]*(?:not found|does not exist)|no rollout found/i.test(err.message);
 }
 
 /** Message of an unknown thrown value. */

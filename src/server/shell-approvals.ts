@@ -33,6 +33,7 @@ function approveCurrentShell(agent: Agent, requestId: string, guardedText?: stri
 
 export function mayBypassApproval(event: AgentEvent, readOnly: boolean, blocked: boolean): boolean {
   const commandProvided = event.commandProvided === true || Boolean(event.shellCommand?.text?.trim());
+  if (readOnly && event.fileChange) return false;
   return !blocked && (!event.commandApproval || (!readOnly && commandProvided));
 }
 

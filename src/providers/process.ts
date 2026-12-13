@@ -1,5 +1,4 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import readline from 'node:readline';
 
 export interface JsonlOptions {
   cwd: string;
@@ -48,8 +47,8 @@ export function spawnJsonl(
   });
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
-  const rl = readline.createInterface({ input: child.stdout });
-  rl.on('line', (line) => {
+  const onLine = (text: string) => {
+    const line = text.replace(/\r$/, '');
     if (!line.trim()) return;
     let msg: unknown;
     try {
@@ -63,6 +62,20 @@ export function spawnJsonl(
     } catch (err) {
       onStderr?.(`handler error: ${err instanceof Error ? err.stack : String(err)}`);
     }
+  };
+  // Not readline: it also breaks lines at U+2028 and U+2029, which are valid inside JSON strings.
+  let parts: string[] = [];
+  child.stdout.on('data', (chunk: string) => {
+    const lines = chunk.split('\n');
+    parts.push(lines[0]);
+    for (const next of lines.slice(1)) {
+      onLine(parts.join(''));
+      parts = [next];
+    }
+  });
+  child.stdout.on('end', () => {
+    onLine(parts.join(''));
+    parts = [];
   });
   child.stderr.on('data', (d: string) => onStderr?.(d));
   child.stdin.on('error', (err) => onStderr?.(`stdin error: ${err.message}`));

@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { GitSnapshot, TaskPlan } from '../core/types.ts';
 import { globMatch } from '../core/roles.ts';
 
-const sensitiveNames = [
+export const sensitiveNames = [
   '.env',
   '.env.*',
   '*.pem',
