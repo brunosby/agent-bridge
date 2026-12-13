@@ -62,22 +62,20 @@ test('Send now dispatches eligible recipients once, leaves the question open and
   await b.waitFor((e) => e.kind === 'system' && e.text.includes('All delegations have already been submitted'));
   assert.equal(work(b).length, 2);
 });
-test('partial sends preserve the small-task and specification gates across retries', async (t) => {
-  for (const size of ['small', 'large']) {
-    const b = await start(t, [{ agent: 'Lead', match: 'mixed request', reply: ask(size) }], { finalConfirmation: true });
-    await b.api('send', { text: 'mixed request' });
-    const s = await card(b);
-    await decide(b, s, 'sendDelegations');
-    const complete = await stateWhere(b, (ts) => ts.some((t) => t.state === 'received') && ts.some((t) => t.reason));
-    const [delivered] = complete.taskPlan.pending.delegation.targets.filter((t) => t.state === 'received');
-    assert.equal(delivered.agent, size === 'large' ? 'a3' : 'a2');
-    await decide(b, s, 'sendDelegations');
-    await decide(b, s, 'answer', { answers: ['A'] });
-    const report = await b.waitFor((e) => e.kind === 'system' && e.text.includes('[Delegations from the question]'));
-    assert.match(report.text, /not sent/);
-    assert.match(report.text, /received/);
-    assert.equal(work(b).length, 1);
-  }
+test('a partial send preserves the specification gate across retries', async (t) => {
+  const b = await start(t, [{ agent: 'Lead', match: 'mixed request', reply: ask('large') }], { finalConfirmation: true });
+  await b.api('send', { text: 'mixed request' });
+  const s = await card(b);
+  await decide(b, s, 'sendDelegations');
+  const complete = await stateWhere(b, (ts) => ts.some((t) => t.state === 'received') && ts.some((t) => t.reason));
+  const [delivered] = complete.taskPlan.pending.delegation.targets.filter((t) => t.state === 'received');
+  assert.equal(delivered.agent, 'a3');
+  await decide(b, s, 'sendDelegations');
+  await decide(b, s, 'answer', { answers: ['A'] });
+  const report = await b.waitFor((e) => e.kind === 'system' && e.text.includes('[Delegations from the question]'));
+  assert.match(report.text, /not sent/);
+  assert.match(report.text, /received/);
+  assert.equal(work(b).length, 1);
 });
 test('token pause leaves the record on the card and Resume keeps the question open', async (t) => {
   const b = await start(t, [{ agent: 'Lead', match: 'mixed request', reply: ask() }], { tokenLimit: 1 });
@@ -102,7 +100,7 @@ test('a queued question owns its delegation and delivery status survives restore
   );
   await b.api('send', { text: 'opening request' });
   const first = await card(b);
-  await decide(b, first, 'size', { size: 'small' });
+  await decide(b, first, 'size', { size: 'large' });
   await b.waitFor((e) => e.kind === 'system' && e.text.includes('question was queued'));
   assert.equal(first.taskPlan.pending.delegation, undefined);
   await assert.rejects(decide(b, first, 'sendDelegations'), /no delegations/);
@@ -119,11 +117,11 @@ test('a queued question owns its delegation and delivery status survives restore
   );
   assert.deepEqual(
     restored.taskPlan.pending.delegation.targets.map((t) => t.state),
-    ['received', 'pending'],
+    ['pending', 'received'],
   );
   await decide(b, restored, 'dismiss');
   await b.waitFor(
-    (e) => b.events.indexOf(e) >= before && e.kind === 'system' && e.text.includes('@a2 — received') && e.text.includes('@a3 — not sent'),
+    (e) => b.events.indexOf(e) >= before && e.kind === 'system' && e.text.includes('@a3 — received') && e.text.includes('@a2 — not sent'),
   );
 });
 test('Stop all and a superseding user message discard held instructions visibly', async (t) => {

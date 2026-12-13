@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startBridge } from './helpers/bridge.mjs';
-import { toMentionIds } from '../src/core/recipients.ts';
+import { mentionedAgents, toMentionIds } from '../src/core/recipients.ts';
 import { CodexAgent } from '../src/providers/codex.ts';
 
 const team = [
@@ -24,6 +24,15 @@ test('the mention parser preserves code, e-mail, and package scopes', () => {
   ].join('\n');
   const expected = original.replace(/^@Revisor/, '@a2').replace('@REVIsor.', '@a2.');
   assert.equal(toMentionIds(original, members), expected);
+});
+
+test('only mentions that open a line delegate work', () => {
+  const members = ['a2', 'a3', 'a4'].map((id) => ({ id, name: id }));
+  const delegates = (text) => mentionedAgents(text, members, true);
+  for (const text of ['@a2, @a3 and @a4 build', '**@a2** build\n1. @a3: test\n### @a4', '@a2 @a3 check\n  - @a4 review'])
+    assert.deepEqual(delegates(text), ['a2', 'a3', 'a4'], text);
+  assert.deepEqual(delegates('The review by @a3 is done.\n\n@a2 Fix what @a4 found'), ['a2']);
+  assert.deepEqual(delegates('Waiting for @a2.\n> @a3 said so\n```\n@a4\n```'), []);
 });
 
 test('streaming preserves raw deltas and gives chat, routing and saved search a canonical final answer', async () => {

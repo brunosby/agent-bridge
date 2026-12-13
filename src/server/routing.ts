@@ -39,8 +39,8 @@ import { publishFinalReview } from './final-review.ts';
 export { orchestratorId } from './state.ts';
 
 /** @mentions of team members in a message, in order, without duplicates. */
-export function mentions(text: string, selfId: string | null): string[] {
-  return mentionedAgents(text, S.conv.team).filter((id) => id !== selfId);
+export function mentions(text: string, selfId: string | null, delegation = false): string[] {
+  return mentionedAgents(text, S.conv.team, delegation).filter((id) => id !== selfId);
 }
 
 export function nextInOrder(fromId: string, wrap: boolean): string | null {
@@ -54,13 +54,13 @@ export function nextInOrder(fromId: string, wrap: boolean): string | null {
 /** Who receives an agent's final message, by routing mode. Empty list = it is for the user. */
 export function routeTargets(fromId: string, text: string): string[] {
   const mode = S.conv.routingMode;
-  const ment = mentions(text, fromId);
   if (mode === 'orchestrator') {
     const orch = orchestratorId();
-    if (fromId === orch) return ment;
+    if (fromId === orch) return mentions(text, fromId, true);
     return orch && orch !== fromId ? [orch] : [];
   }
   if (mode === 'mentions') {
+    const ment = mentions(text, fromId);
     if (ment.length) return ment;
     const back = S.conv.lastSender[fromId];
     return back && back !== 'user' && S.conv.agents[back] ? [back] : [];
@@ -140,11 +140,8 @@ function dispatchRelay(owner: Conversation, item: HeldRelay, resumed = false, de
   }
   const coders = needsSpec ? eligible.filter((id) => owner.team.some((member) => member.id === id && member.role === 'coder')) : [];
   if (coders.length) publish({ kind: 'delegationBlocked', requestSeq: item.requestSeq ?? plan?.seq, agents: coders });
-  let targets = eligible.filter((id) => !coders.includes(id));
-  const skipped = plan?.size === 'small' && item.from === lead ? targets.slice(1) : [];
-  if (skipped.length) targets = targets.slice(0, 1);
+  const targets = eligible.filter((id) => !coders.includes(id));
   for (const id of coders) outcome(id, 'specification approval is pending');
-  for (const id of skipped) outcome(id, 'small tasks use one worker');
   const { limit, size } = hopBudget(owner.routingMode, relay.maxHops, plan);
   const cost = targets.reduce((sum, id) => sum + hopCost(owner.routingMode, lead, item.from, id), 0);
   if (eligible.length && (limit === 0 || (cost > 0 && owner.relay.hops + cost > limit))) {
@@ -179,9 +176,7 @@ function dispatchRelay(owner: Conversation, item: HeldRelay, resumed = false, de
     ? 'Specification approval is pending. ' +
       coders.map((id) => '@' + id).join(', ') +
       ' did not receive this delegation. Delegate their work again after approval.'
-    : skipped.length
-      ? 'Small task: only @' + targets[0] + ' received the delegation. Do not wait for ' + skipped.map((id) => '@' + id).join(', ') + '.'
-      : '';
+    : '';
   if (!decision && note && plan && lead) {
     publish({ kind: 'system', text: note });
     if (!plan.routingNotices?.includes(note)) {
@@ -255,9 +250,7 @@ export function relayOrHold(owner: Conversation, item: HeldRelay, decision?: Que
             ? 'relay is paused'
             : preparingSmallBaseline(owner)
               ? 'preparing the task baseline'
-              : plan.size === 'small' && decision.targets.some((t) => t.state !== 'pending')
-                ? 'small tasks use one worker'
-                : '';
+              : '';
     if (blocked) {
       for (const target of decision.targets.filter((t) => t.state === 'pending'))
         setTarget(owner, plan, decision, target, 'pending', blocked);
@@ -382,9 +375,12 @@ export function onTurnEnd(fromId: string, ev: TurnEnded & { seq?: number; source
   const text = reviewNote ? raw + '\n\n' + reviewNote : raw;
   const { body, summary } = parseSummary(raw);
   const verdict = reviewer && /^\W*(?:APPROVED|CHANGES REQUESTED)\b/i.test(raw) ? raw.split('\n', 1)[0].trim() : '';
-  const shortText = summary
-    ? [verdict, reviewNote, summary, 'Full reply in the chat. Ask @' + fromId + ' for details.'].filter(Boolean).join('\n\n')
-    : undefined;
+  // The orchestrator passes requested changes on to the coder, so it needs the findings, not only their summary.
+  const changesRequested = reviewer && /^\W*CHANGES REQUESTED\b/i.test(raw);
+  const shortText =
+    summary && !changesRequested
+      ? [verdict, reviewNote, summary, 'Full reply in the chat. Ask @' + fromId + ' for details.'].filter(Boolean).join('\n\n')
+      : undefined;
   const orch = orchestratorId();
 
   const owner = S.conv;
@@ -483,6 +479,13 @@ export function onTurnEnd(fromId: string, ev: TurnEnded & { seq?: number; source
       return;
     }
     publish({ kind: 'system', text: `@${fromId} replied to you.` });
+    const cited =
+      owner.routingMode === 'orchestrator' && fromId === orch && !requested.length ? mentions(summary ? body : text, fromId) : [];
+    if (cited.length)
+      publish({
+        kind: 'system',
+        text: cited.map((id) => '@' + id).join(', ') + ' did not receive a task. A delegation starts a line with @AgentName.',
+      });
     return;
   }
   relayOrHold(owner, {

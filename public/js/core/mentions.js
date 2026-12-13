@@ -36,6 +36,22 @@ export function mentionTokens(text) {
   return tokens;
 }
 
+const LINE_START = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:#{1,6}[ \t]+)?[*_]{0,3}$/;
+const BETWEEN = /^[*_]{0,3}[ \t]*(?:[,&+]|and\b|e\b)?[ \t]*[*_]{0,3}$/;
+
+/** Mentions that open a line, alone or as a group ("@a2, @a3 ..."). A list marker, heading or bold may come first. */
+export function lineMentionTokens(text) {
+  const opening = [];
+  let previous;
+  for (const token of mentionTokens(text)) {
+    const before = text.slice(text.lastIndexOf('\n', token.start - 1) + 1, token.start);
+    if (!LINE_START.test(before) && !(previous && BETWEEN.test(text.slice(previous.end, token.start)))) continue;
+    opening.push(token);
+    previous = token;
+  }
+  return opening;
+}
+
 export function leadingMentionTokens(text) {
   const leading = [];
   let end = 0;

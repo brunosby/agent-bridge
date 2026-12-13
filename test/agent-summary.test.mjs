@@ -29,17 +29,17 @@ test('only a complete trailing summary outside code can replace a report', () =>
   }
 });
 
-test('a two-agent handoff shortens each report separately and preserves the verdict and stop instruction', async () => {
+test('a two-agent handoff shortens the report, keeps requested changes in full and preserves the stop instruction', async () => {
   const bridge = await startBridge({
     team,
     settings: { maxReviewRounds: 0 },
     rules: [
-      { agent: 'Lead', match: 'FULL_DEV|FULL_REV|\\[\\[SUMMARY', reply: 'Unexpected full report' },
+      { agent: 'Lead', match: 'FULL_DEV', reply: 'Unexpected full report' },
       {
         agent: 'Lead',
         match:
-          '^(?=[\\s\\S]*from @a2\\]\\nBuilt it)(?=[\\s\\S]*Ask @a2)(?=[\\s\\S]*from @a3\\]\\nCHANGES REQUESTED)(?=[\\s\\S]*limit \\(0\\) reached)(?=[\\s\\S]*Fix the check)(?=[\\s\\S]*Ask @a3)',
-        reply: 'Received both summaries.\n[[DONE]]',
+          '^(?=[\\s\\S]*from @a2\\]\\nBuilt it)(?=[\\s\\S]*Ask @a2)(?=[\\s\\S]*from @a3\\]\\nCHANGES REQUESTED\\nFULL_REV)(?=[\\s\\S]*limit \\(0\\) reached)',
+        reply: 'Received both reports.\n[[DONE]]',
       },
       { agent: 'Lead', match: 'delegate work', reply: '@a2 implement\n@a3 review' },
       { agent: 'Dev', reply: report('FULL_DEV', 'Built it') },
@@ -48,7 +48,7 @@ test('a two-agent handoff shortens each report separately and preserves the verd
   });
   try {
     await bridge.api('send', { text: 'delegate work' });
-    await bridge.waitFor((e) => e.kind === 'text' && e.text.startsWith('Received both summaries.'));
+    await bridge.waitFor((e) => e.kind === 'text' && e.text.startsWith('Received both reports.'));
     assert.ok(bridge.events.some((e) => e.kind === 'text' && e.text.includes('FULL_DEV')));
     const result = await bridge.api('searchTranscript', { query: 'Built it' });
     assert.ok(result.results.some((hit) => hit.excerpt.includes('FULL_DEV') && !hit.excerpt.includes('[[SUMMARY]]')));

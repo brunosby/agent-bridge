@@ -283,21 +283,37 @@ test('when nobody can receive the delegation the coordinator is notified immedia
   assert.equal(bridge.events.filter((e) => e.kind === 'taskQueued' && e.agent === 'a1').length, 2);
   assert.ok(!bridge.events.some((e) => e.kind === 'taskQueued' && e.agent === 'a2'));
 });
-test('small delegation tells the coordinator which agent was skipped', async (t) => {
+test('a small task delivers every delegated line and ignores agents cited in prose', async (t) => {
   const rules = [
-    { agent: 'Lead', match: 'small delegation', reply: mark('SIZE: small', 'one module') + '\n@Dev build\n@Design inspect' },
-    { agent: 'Dev', waitForFile: 'worker-ready', reply: 'worker result' },
-    { agent: 'Lead', match: 'Do not wait for @a3[\\s\\S]*worker result', reply: 'skipped worker acknowledged' },
+    {
+      agent: 'Lead',
+      match: 'small delegation',
+      reply:
+        mark('SIZE: small', 'one module') +
+        '\nThe review by @Design had no details, so I checked it.\n@Dev Fixes for the review by @Design',
+    },
+    { agent: 'Lead', match: 'two lines', reply: mark('SIZE: small', 'one module') + '\n@Dev build\n- **@Design** inspect' },
+    { agent: 'Lead', match: 'status only', reply: 'The agent @Dev is still working.' },
+    { agent: 'Lead', match: 'result', reply: 'finished\n[[DONE]]' },
+    { agent: 'Dev', reply: 'result' },
+    { agent: 'Design', reply: 'result' },
   ];
   const bridge = await startBridge({ team, rules, settings: { finalConfirmation: false } });
   t.after(() => bridge.stop());
+  const queued = () => bridge.events.filter((e) => e.kind === 'taskQueued' && ['a2', 'a3'].includes(e.agent)).map((e) => e.agent);
+  const finished = (n) =>
+    bridge.waitFor(
+      () => bridge.events.filter((e) => e.kind === 'turnEnd' && e.agent === 'a1' && e.text.startsWith('finished')).length >= n,
+    );
   await bridge.api('send', { text: 'small delegation' });
-  await bridge.waitFor((e) => e.kind === 'taskQueued' && e.agent === 'a2');
-  assert.equal(bridge.events.filter((e) => e.kind === 'taskQueued' && e.agent === 'a1').length, 1);
-  fs.writeFileSync(path.join(bridge.work, 'worker-ready'), '');
-  await reply(bridge, 'skipped worker acknowledged');
-  assert.equal(bridge.events.filter((e) => e.kind === 'taskQueued' && e.agent === 'a1').length, 2);
-  assert.ok(!bridge.events.some((e) => e.kind === 'taskQueued' && e.agent === 'a3'));
+  await finished(1);
+  assert.deepEqual(queued(), ['a2']);
+  await bridge.api('send', { text: 'two lines' });
+  await finished(2);
+  assert.deepEqual(queued(), ['a2', 'a2', 'a3']);
+  await bridge.api('send', { text: 'status only' });
+  await bridge.waitFor((e) => e.kind === 'system' && e.text.startsWith('@a2 did not receive a task.'));
+  assert.equal(queued().length, 3);
 });
 
 test('a late question belongs to the earlier request and answers resume that request', async (t) => {

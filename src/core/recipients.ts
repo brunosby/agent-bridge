@@ -1,4 +1,4 @@
-import { leadingMentionTokens, mapMentions, mentionTokens } from '../../public/js/core/mentions.js';
+import { leadingMentionTokens, lineMentionTokens, mapMentions, mentionTokens } from '../../public/js/core/mentions.js';
 import type { RoutingMode } from './types.ts';
 
 interface MentionAgent {
@@ -39,11 +39,12 @@ export function toMentionIds(text: string, team: MentionAgent[]): string {
   });
 }
 
-export function mentionedAgents(text: string, team: MentionAgent[]): string[] {
+/** With `delegation`, only mentions that open a line count, so an agent cited in prose does not receive the task. */
+export function mentionedAgents(text: string, team: MentionAgent[], delegation = false): string[] {
   const find = mentionLookup(team);
   return [
     ...new Set(
-      mentionTokens(text).flatMap(({ name }) => {
+      (delegation ? lineMentionTokens : mentionTokens)(text).flatMap(({ name }) => {
         const agent = find(name);
         return agent ? [agent.id] : [];
       }),
